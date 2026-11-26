@@ -16,6 +16,28 @@ DroidBridge is a free, lightweight Windows 10/11 desktop utility paired with a n
 - **Android 8.0–10 (API 26–29)**: Full USB support; optional legacy Wi-Fi mode requires an initial authorized USB cable (`adb tcpip`) and is subject to OEM restrictions.
 - **Android < 8.0**: Unsupported (`minSdk = 26`).
 
+## Download & Installation Guide
+
+Download the latest release packages from [Releases](https://github.com/karthikeyakolli/DroidBridge/releases):
+
+### 1. Windows Desktop Installation
+1. Download **`DroidBridge-Setup.exe`** (recommended for most users) or **`DroidBridge.msi`**.
+   - Optional checksum check in PowerShell:
+     ```powershell
+     Get-FileHash .\DroidBridge-Setup.exe -Algorithm SHA256
+     ```
+2. Double-click **`DroidBridge-Setup.exe`** and complete the setup wizard.
+   - *SmartScreen note*: Because V1 installers are not Authenticode code-signed, Windows Defender SmartScreen may display *"Windows protected your PC"*. Click **More info -> Run anyway** after verifying against `SHA256SUMS.txt`.
+3. Launch **DroidBridge** from the Start Menu or Desktop shortcut. No external Android SDK, scrcpy, Rust, or Node.js installation is required (`scrcpy v5.0.1`, `adb.exe 37.0.1`, required DLLs, and `droidbridge-mobile.apk` are bundled).
+
+### 2. Android Companion Installation & First Connection
+1. On your phone, open **Settings -> About phone**, tap **Build number** 7 times, then enable **Developer options -> USB debugging**.
+2. Connect the phone to your PC via a data-capable USB cable and accept **Allow USB debugging?**.
+3. Open **DroidBridge Desktop -> Devices**:
+   - Click **Install Companion** to push the bundled signed APK automatically, or manually install **`DroidBridge-Mobile.apk`** from the release assets (if upgrading from an older debug APK, run `adb uninstall com.droidbridge.mobile` first).
+4. Open **DroidBridge Mobile** on your phone and tap **Start Companion Session** to generate a 6-digit temporary pairing code.
+5. Click **Connect** in DroidBridge Desktop, enter the 6-digit code, and switch to **Mirror** or **Controls** (or pair over **Wi-Fi** on Android 11+ via **Devices -> Wireless Debugging**).
+
 ## Build & Run Commands
 
 **Core Protocol (`core/`):**
