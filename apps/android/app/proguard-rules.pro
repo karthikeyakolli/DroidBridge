@@ -1,0 +1,1 @@
+# DroidBridge Mobile ProGuard rules

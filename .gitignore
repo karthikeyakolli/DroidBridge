@@ -1,0 +1,27 @@
+# Dependencies & build outputs
+node_modules/
+dist/
+apps/desktop/src-tauri/target/
+apps/android/.gradle/
+apps/android/build/
+apps/android/app/build/
+apps/android/local.properties
+
+# Android & Windows signing secrets (NEVER commit)
+*.keystore
+*.jks
+*.p12
+*.pfx
+keystore.properties
+apps/android/keystore.properties
+
+# Local release distribution bundles (distribute via GitHub Releases, not Git objects)
+finalRelease/
+
+# Local runtime & OS artifacts
+*.db
+*.db-wal
+*.db-shm
+*.db.corrupt-*
+.DS_Store
+Thumbs.db

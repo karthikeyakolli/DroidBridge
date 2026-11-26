@@ -1,0 +1,123 @@
+[
+  {
+    "version": "1.0",
+    "type": "HELLO",
+    "requestId": "req-001",
+    "timestampMs": 1764181680000,
+    "payload": {
+      "clientName": "DroidBridge Desktop",
+      "clientVersion": "0.1.0",
+      "platform": "windows",
+      "supportedVersions": ["1.0"]
+    }
+  },
+  {
+    "version": "1.0",
+    "type": "HELLO",
+    "requestId": "req-001",
+    "timestampMs": 1764181680025,
+    "payload": {
+      "deviceName": "Pixel 8 Pro",
+      "companionVersion": "0.1.0",
+      "protocolVersion": "1.0",
+      "requiresAuth": true,
+      "sessionId": "sess-9a1b2c",
+      "codeExpiresAtMs": 1764181860000,
+      "maxAuthAttempts": 5
+    }
+  },
+  {
+    "version": "1.0",
+    "type": "AUTH_REQUEST",
+    "requestId": "req-002",
+    "timestampMs": 1764181682000,
+    "payload": {
+      "pairingCode": "482913",
+      "clientName": "DroidBridge Desktop"
+    }
+  },
+  {
+    "version": "1.0",
+    "type": "AUTH_SUCCESS",
+    "requestId": "req-002",
+    "timestampMs": 1764181682040,
+    "payload": {
+      "sessionId": "sess-9a1b2c",
+      "authenticatedAtMs": 1764181682040,
+      "deviceName": "Pixel 8 Pro"
+    }
+  },
+  {
+    "version": "1.0",
+    "type": "GET_DEVICE_STATUS",
+    "requestId": "req-003",
+    "timestampMs": 1764181683000,
+    "payload": {
+      "includeBattery": true,
+      "includeOrientation": true
+    }
+  },
+  {
+    "version": "1.0",
+    "type": "DEVICE_STATUS",
+    "requestId": "req-003",
+    "timestampMs": 1764181683030,
+    "payload": {
+      "deviceName": "Pixel 8 Pro",
+      "manufacturer": "Google",
+      "model": "Pixel 8 Pro",
+      "androidVersion": "15",
+      "sdkInt": 35,
+      "companionVersion": "0.1.0",
+      "battery": {
+        "levelPercent": 84,
+        "isCharging": true,
+        "chargeSource": "usb",
+        "temperatureCelsius": 31.4
+      },
+      "orientation": "portrait",
+      "sessionStartedAtMs": 1764181675000,
+      "localEndpoint": "127.0.0.1:38271"
+    }
+  },
+  {
+    "version": "1.0",
+    "type": "PING",
+    "requestId": "req-004",
+    "timestampMs": 1764181684000,
+    "payload": {
+      "sentAtMs": 1764181684000
+    }
+  },
+  {
+    "version": "1.0",
+    "type": "PONG",
+    "requestId": "req-004",
+    "timestampMs": 1764181684008,
+    "payload": {
+      "sentAtMs": 1764181684000,
+      "receivedAtMs": 1764181684008
+    }
+  },
+  {
+    "version": "1.0",
+    "type": "DISCONNECT",
+    "requestId": "req-005",
+    "timestampMs": 1764181690000,
+    "payload": {
+      "reason": "user_disconnect"
+    }
+  },
+  {
+    "version": "1.0",
+    "type": "ERROR",
+    "requestId": "req-006",
+    "timestampMs": 1764181691000,
+    "payload": {
+      "code": "AUTH_FAILED",
+      "message": "Invalid pairing code (4 attempts remaining).",
+      "retryable": true,
+      "remainingAttempts": 4
+    }
+  }
+]
