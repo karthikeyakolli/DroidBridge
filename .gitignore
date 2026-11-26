@@ -1,6 +1,7 @@
 # Dependencies & build outputs
 node_modules/
 dist/
+target/
 apps/desktop/src-tauri/target/
 apps/android/.gradle/
 apps/android/build/
