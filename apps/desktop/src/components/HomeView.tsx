@@ -17,6 +17,7 @@ import type {
   WirelessStateInfo,
 } from "@droidbridge/shared-types";
 import { DeviceStatusPanel } from "./DeviceStatusPanel";
+import { GlassButton, GlassInput, GlassSurface, StatusIndicator } from "./ui";
 
 interface HomeViewProps {
   env: AdbEnvironmentStatus | null;
@@ -86,54 +87,74 @@ export function HomeView({
       kd.lastPort &&
       !devices.some((d) => d.serial === kd.serial),
   );
+  const hasReadyDevice = devices.some((d) => d.state === "device");
 
   return (
     <>
-      <header className="page-header">
-        <div>
-          <h1 className="page-title">Home</h1>
-          <p className="page-subtitle">
-            Connect your Android phone over USB or Wi-Fi to mirror the screen and play with PC controls.
-          </p>
+      <div className="page-action-bar">
+        <div className="toolbar">
+          <StatusIndicator
+            tone={devices.length > 0 ? "ok" : "idle"}
+            showDot
+            label={
+              devices.length > 0
+                ? `${devices.length} Android phone${devices.length === 1 ? "" : "s"} visible`
+                : "Searching for USB or Wi-Fi phones"
+            }
+          />
         </div>
         <div className="toolbar">
-          <button type="button" className="btn" disabled={busy} onClick={onRefresh}>
-            <RefreshCw size={14} />
-            <span>Check for Phones</span>
-          </button>
-          <button type="button" className="btn" onClick={onGoToDevices}>
-            <Wifi size={14} />
-            <span>Pair Over Wi-Fi</span>
-          </button>
+          <GlassButton
+            variant="secondary"
+            disabled={busy}
+            icon={<RefreshCw size={15} />}
+            onClick={onRefresh}
+          >
+            Check for Phones
+          </GlassButton>
+          <GlassButton
+            variant="secondary"
+            icon={<Wifi size={15} />}
+            onClick={onGoToDevices}
+          >
+            Pair Over Wi-Fi
+          </GlassButton>
         </div>
-      </header>
+      </div>
 
       <section className="phonelink-hero">
         <div>
-          <div style={{ fontSize: 16, fontWeight: 600 }}>
+          <h2 className="hero-title">
             {session.phase === "connected"
               ? `${session.deviceStatus?.model ?? connectedDevice?.model ?? "Your Phone"} is Linked`
-              : devices.some((d) => d.state === "device")
+              : hasReadyDevice
                 ? "Phone Ready to Connect"
                 : "Connect Your Android Phone"}
-          </div>
-          <div style={{ fontSize: 12, color: "var(--text-secondary)", marginTop: 4 }}>
+          </h2>
+          <p className="hero-sub">
             {session.phase === "connected"
               ? "Your phone screen and game controls are ready whenever you open Play."
-              : "Plug in a USB cable (with USB debugging enabled) or pair over Wi-Fi on Devices."}
-          </div>
+              : "Plug in a USB cable (with USB debugging enabled) or pair wirelessly on Devices."}
+          </p>
         </div>
         <div className="toolbar">
-          {session.phase === "connected" || devices.some((d) => d.state === "device") ? (
-            <button type="button" className="btn btn-primary" onClick={onGoToPlay}>
-              <MonitorPlay size={14} />
-              <span>Open Play Screen</span>
-            </button>
+          {session.phase === "connected" || hasReadyDevice ? (
+            <GlassButton
+              variant="primary"
+              icon={<MonitorPlay size={16} />}
+              onClick={onGoToPlay}
+            >
+              Play Now
+            </GlassButton>
           ) : (
-            <button type="button" className="btn btn-primary" disabled={busy} onClick={onRefresh}>
-              <RefreshCw size={14} />
-              <span>Find My Phone</span>
-            </button>
+            <GlassButton
+              variant="primary"
+              loading={busy}
+              icon={<RefreshCw size={16} />}
+              onClick={onRefresh}
+            >
+              Find My Phone
+            </GlassButton>
           )}
         </div>
       </section>
@@ -142,63 +163,66 @@ export function HomeView({
         <div className="alert err">
           <div>
             <div className="alert-title">
-              <AlertTriangle size={14} style={{ verticalAlign: "-2px", marginRight: 6 }} />
-              Phone connection tools need attention
+              <AlertTriangle size={15} />
+              <span>Phone connection tools need attention</span>
             </div>
-            <div style={{ color: "var(--text-secondary)", fontSize: 12 }}>
-              DroidBridge could not find the bundled Android connection helper. Check Settings or Advanced Diagnostics.
+            <div className="alert-body">
+              DroidBridge could not find its bundled phone connection helper. Open Settings or
+              Advanced Diagnostics to inspect.
             </div>
           </div>
-          <button type="button" className="btn" onClick={onGoToDiagnostics}>
+          <GlassButton variant="secondary" onClick={onGoToDiagnostics}>
             Diagnostics
-          </button>
+          </GlassButton>
         </div>
       )}
 
       {(errorMessage || wireless.lastError) && (
         <div className="alert err">
           <div>
-            <div className="alert-title">Could not finish connecting</div>
-            <div style={{ color: "var(--text-secondary)", fontSize: 12 }}>
-              {errorMessage ?? wireless.lastError}
+            <div className="alert-title">
+              <AlertTriangle size={15} />
+              <span>Could not finish connecting</span>
             </div>
+            <div className="alert-body">{errorMessage ?? wireless.lastError}</div>
           </div>
-          <button type="button" className="btn" onClick={onGoToDiagnostics}>
+          <GlassButton variant="secondary" onClick={onGoToDiagnostics}>
             Details
-          </button>
+          </GlassButton>
         </div>
       )}
 
       {(session.phase === "awaiting_pairing" || session.phase === "authenticating") && (
-        <section className="card">
+        <GlassSurface as="section" material="floating" padding="large" radius="panel">
           <div className="card-header">
             <div>
               <h2 className="card-title">
-                <KeyRound size={15} style={{ verticalAlign: "-2px", marginRight: 6 }} />
-                Enter Phone Pairing Code
+                <KeyRound size={16} />
+                <span>Enter Phone Pairing Code</span>
               </h2>
               <p className="card-desc">
                 Look at DroidBridge Mobile on your phone and enter the 6-digit code shown there.
               </p>
             </div>
-            <span className="badge warn">
-              {session.remainingAuthAttempts !== null
-                ? `${session.remainingAuthAttempts} tries left`
-                : "Temporary PIN"}
-            </span>
+            <StatusIndicator
+              tone="warn"
+              label={
+                session.remainingAuthAttempts !== null
+                  ? `${session.remainingAuthAttempts} tries left`
+                  : "Temporary PIN"
+              }
+            />
           </div>
 
           <form
             onSubmit={handlePairSubmit}
-            style={{ display: "flex", gap: 10, alignItems: "flex-end" }}
+            style={{ display: "flex", gap: 12, alignItems: "flex-end", flexWrap: "wrap" }}
           >
-            <div className="field-group" style={{ flex: 1, maxWidth: 240 }}>
-              <label className="field-label" htmlFor="pairing-code-input">
-                6-digit pairing code
-              </label>
-              <input
+            <div style={{ flex: "1 1 220px", maxWidth: 260 }}>
+              <GlassInput
                 id="pairing-code-input"
-                className="input mono"
+                label="6-digit pairing code"
+                mono
                 type="text"
                 inputMode="numeric"
                 maxLength={6}
@@ -208,19 +232,19 @@ export function HomeView({
                 autoFocus
               />
             </div>
-            <button
+            <GlassButton
               type="submit"
-              className="btn btn-primary"
+              variant="primary"
               disabled={busy || pairingCode.trim().length < 4}
+              icon={<ArrowRight size={15} />}
             >
-              <span>Link Phone</span>
-              <ArrowRight size={14} />
-            </button>
-            <button type="button" className="btn" disabled={busy} onClick={onDisconnect}>
+              Link Phone
+            </GlassButton>
+            <GlassButton variant="secondary" disabled={busy} onClick={onDisconnect}>
               Cancel
-            </button>
+            </GlassButton>
           </form>
-        </section>
+        </GlassSurface>
       )}
 
       {session.phase === "connected" && (
@@ -233,27 +257,30 @@ export function HomeView({
         />
       )}
 
-      <section className="card">
+      <GlassSurface as="section" material="regular" padding="standard" radius="standard">
         <div className="card-header">
           <div>
             <h2 className="card-title">Your Android Phones</h2>
             <p className="card-desc">
-              Click Connect — DroidBridge automatically installs, opens the phone app, and links safely.
+              Click Connect — DroidBridge automatically sets up, opens the phone app, and links safely.
             </p>
           </div>
-          <span className="badge">{devices.length + wifiSavedNotVisible.length} known</span>
+          <StatusIndicator
+            mono
+            label={`${devices.length + wifiSavedNotVisible.length} known`}
+          />
         </div>
 
         {devices.length === 0 && wifiSavedNotVisible.length === 0 ? (
           <div className="empty-state">
-            <Smartphone size={24} style={{ marginBottom: 8, opacity: 0.7 }} />
-            <div style={{ fontWeight: 600, color: "var(--text-primary)" }}>
+            <Smartphone size={26} style={{ marginBottom: 10, opacity: 0.72 }} />
+            <div style={{ fontWeight: 600, fontSize: 14, color: "var(--text-primary)" }}>
               No phone detected yet
             </div>
-            <div style={{ marginTop: 6, fontSize: 12 }}>
+            <div style={{ marginTop: 6, fontSize: 12.5, lineHeight: 1.6 }}>
               1. Plug your Android phone in via USB (with USB debugging turned on).<br />
               2. Tap <strong>Allow</strong> on the phone prompt when it pops up.<br />
-              3. Or open <strong>Pair Over Wi-Fi</strong> for wireless setup.
+              3. Or choose <strong>Pair Over Wi-Fi</strong> for wireless setup.
             </div>
           </div>
         ) : (
@@ -269,32 +296,34 @@ export function HomeView({
               return (
                 <div
                   key={device.serial}
-                  className={`phonelink-device-card ${isConnected ? "connected" : ""} ${isSelected ? "selected" : ""}`}
+                  className={`phonelink-device-card ${isConnected ? "connected" : ""} ${
+                    isSelected ? "selected" : ""
+                  }`}
                 >
                   <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                    <div className="brand-mark" style={{ background: "var(--bg-surface)" }}>
-                      <Smartphone size={16} />
+                    <div className="device-icon-tile" aria-hidden="true">
+                      <Smartphone size={18} />
                     </div>
                     <div>
                       <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                        <strong style={{ fontSize: 14 }}>
+                        <strong style={{ fontSize: 14.5 }}>
                           {device.model ?? "Android Phone"}
                         </strong>
-                        <span className="badge">
-                          {isWifi ? <Wifi size={11} /> : <Usb size={11} />}
-                          {isWifi ? "Wi-Fi" : "USB"}
-                        </span>
+                        <StatusIndicator
+                          icon={isWifi ? <Wifi size={11} /> : <Usb size={11} />}
+                          label={isWifi ? "Wi-Fi" : "USB"}
+                        />
                         {isConnected ? (
-                          <span className="badge ok">Connected</span>
+                          <StatusIndicator tone="ok" label="Connected" />
                         ) : isReady ? (
-                          <span className="badge ok">Available</span>
+                          <StatusIndicator tone="ok" label="Available" />
                         ) : needsApproval ? (
-                          <span className="badge warn">Needs Phone Approval</span>
+                          <StatusIndicator tone="warn" label="Needs Phone Approval" />
                         ) : (
-                          <span className="badge err">Offline</span>
+                          <StatusIndicator tone="err" label="Offline" />
                         )}
                       </div>
-                      <div style={{ fontSize: 12, color: "var(--text-secondary)", marginTop: 2 }}>
+                      <div style={{ fontSize: 12, color: "var(--text-secondary)", marginTop: 3 }}>
                         {needsApproval
                           ? "Unlock your phone and tap Allow on the debugging popup."
                           : isConnected
@@ -311,28 +340,29 @@ export function HomeView({
                   <div className="toolbar">
                     {isConnected ? (
                       <>
-                        <button type="button" className="btn btn-primary" onClick={onGoToPlay}>
-                          <MonitorPlay size={14} />
-                          <span>Play</span>
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-danger"
+                        <GlassButton
+                          variant="primary"
+                          icon={<MonitorPlay size={15} />}
+                          onClick={onGoToPlay}
+                        >
+                          Play
+                        </GlassButton>
+                        <GlassButton
+                          variant="danger"
                           disabled={busy}
                           onClick={onDisconnect}
                         >
                           Disconnect
-                        </button>
+                        </GlassButton>
                       </>
                     ) : (
-                      <button
-                        type="button"
-                        className="btn btn-primary"
+                      <GlassButton
+                        variant="primary"
                         disabled={busy || !isReady || session.phase === "awaiting_pairing"}
                         onClick={() => onBeginConnection(device.serial)}
                       >
-                        {busy ? "Connecting..." : "Connect"}
-                      </button>
+                        {busy ? "Connecting..." : "Connect Phone"}
+                      </GlassButton>
                     )}
                   </div>
                 </div>
@@ -342,22 +372,21 @@ export function HomeView({
             {wifiSavedNotVisible.map((kd) => (
               <div key={kd.serial} className="phonelink-device-card">
                 <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                  <div className="brand-mark" style={{ background: "var(--bg-surface)" }}>
-                    <Wifi size={16} />
+                  <div className="device-icon-tile" aria-hidden="true">
+                    <Wifi size={18} />
                   </div>
                   <div>
                     <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                      <strong style={{ fontSize: 14 }}>{kd.label}</strong>
-                      <span className="badge">Saved Wi-Fi</span>
+                      <strong style={{ fontSize: 14.5 }}>{kd.label}</strong>
+                      <StatusIndicator label="Saved Wi-Fi" />
                     </div>
-                    <div style={{ fontSize: 12, color: "var(--text-secondary)", marginTop: 2 }}>
-                      Previously paired wireless phone — tap Reconnect when on the same Wi-Fi.
+                    <div style={{ fontSize: 12, color: "var(--text-secondary)", marginTop: 3 }}>
+                      Previously paired wireless phone — click Reconnect when on the same Wi-Fi.
                     </div>
                   </div>
                 </div>
-                <button
-                  type="button"
-                  className="btn"
+                <GlassButton
+                  variant="secondary"
                   disabled={busy}
                   onClick={() =>
                     kd.lastHost &&
@@ -366,12 +395,12 @@ export function HomeView({
                   }
                 >
                   Reconnect Wi-Fi
-                </button>
+                </GlassButton>
               </div>
             ))}
           </div>
         )}
-      </section>
+      </GlassSurface>
     </>
   );
 }

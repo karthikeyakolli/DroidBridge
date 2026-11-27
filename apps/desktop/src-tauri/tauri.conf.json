@@ -13,12 +13,12 @@
     "windows": [
       {
         "title": "DroidBridge",
-        "width": 1120,
-        "height": 740,
-        "minWidth": 940,
-        "minHeight": 620,
+        "width": 1280,
+        "height": 800,
+        "minWidth": 960,
+        "minHeight": 640,
         "resizable": true,
-        "backgroundColor": "#0e1116"
+        "backgroundColor": "#0b1018"
       }
     ],
     "security": {

@@ -1,5 +1,12 @@
-import { useState } from "react";
-import { Check, Copy, RefreshCw, TerminalSquare } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import {
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Copy,
+  RefreshCw,
+  TerminalSquare,
+} from "lucide-react";
 import type {
   AdbDevice,
   AdbEnvironmentStatus,
@@ -10,6 +17,7 @@ import type {
   WirelessStateInfo,
 } from "@droidbridge/shared-types";
 import type { RenderTelemetry } from "./EmbeddedPhoneScreen";
+import { GlassButton, GlassInput, StatusIndicator } from "./ui";
 
 interface DiagnosticsViewProps {
   env: AdbEnvironmentStatus | null;
@@ -23,6 +31,37 @@ interface DiagnosticsViewProps {
   busy: boolean;
   onRefresh: () => void;
   onBeginDirectConnection: (host: string, port: number) => void;
+}
+
+function CollapsibleSection({
+  title,
+  badge,
+  defaultOpen = true,
+  children,
+}: {
+  title: string;
+  badge?: ReactNode;
+  defaultOpen?: boolean;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(defaultOpen);
+  return (
+    <section className="diag-accordion">
+      <button
+        type="button"
+        className="diag-accordion-trigger"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+      >
+        <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          {open ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+          <span>{title}</span>
+        </span>
+        {badge}
+      </button>
+      {open && <div className="diag-accordion-body">{children}</div>}
+    </section>
+  );
 }
 
 export function DiagnosticsView({
@@ -40,6 +79,8 @@ export function DiagnosticsView({
 }: DiagnosticsViewProps) {
   const [copied, setCopied] = useState(false);
   const [loopbackPort, setLoopbackPort] = useState("38271");
+
+  const pm = mirror.pipelineMetrics;
 
   const snapshot = {
     generatedAt: new Date().toISOString(),
@@ -129,120 +170,34 @@ export function DiagnosticsView({
 
   return (
     <>
-      <header className="page-header">
-        <div>
-          <h1 className="page-title">Advanced Diagnostics</h1>
-          <p className="page-subtitle">
-            Technical ADB, companion, video packet, FFmpeg decoder, renderer, and input
-            telemetry (credentials are never logged).
-          </p>
-        </div>
+      <div className="page-action-bar">
+        <span style={{ fontSize: 12.5, color: "var(--text-secondary)" }}>
+          Sanitized telemetry snapshot for ADB, Companion, FFmpeg Decoder, WebSocket, WebGL2 &amp; Input.
+        </span>
         <div className="toolbar">
-          <button type="button" className="btn" disabled={busy} onClick={onRefresh}>
-            <RefreshCw size={14} />
-            <span>Refresh</span>
-          </button>
-          <button type="button" className="btn btn-primary" onClick={handleCopy}>
-            {copied ? <Check size={14} /> : <Copy size={14} />}
-            <span>{copied ? "Copied Snapshot" : "Copy Diagnostics"}</span>
-          </button>
+          <GlassButton
+            variant="secondary"
+            disabled={busy}
+            icon={<RefreshCw size={14} />}
+            onClick={onRefresh}
+          >
+            Refresh
+          </GlassButton>
+          <GlassButton
+            variant="primary"
+            icon={copied ? <Check size={15} /> : <Copy size={15} />}
+            onClick={handleCopy}
+          >
+            {copied ? "Copied Snapshot" : "Copy Diagnostics"}
+          </GlassButton>
         </div>
-      </header>
-
-      <div className="grid-2">
-        <section className="card">
-          <div className="card-header">
-            <div>
-              <h2 className="card-title">ADB &amp; Companion Link</h2>
-              <p className="card-desc">Authoritative toolchain and authentication state</p>
-            </div>
-            <span className={`badge ${env?.available ? "ok" : "err"}`}>
-              {env?.available ? "ADB Ready" : "ADB Missing"}
-            </span>
-          </div>
-          <div className="kv-grid">
-            <div className="kv-item">
-              <div className="kv-label">ADB Status</div>
-              <div className="kv-value mono">{env?.version ?? "Unavailable"}</div>
-            </div>
-            <div className="kv-item">
-              <div className="kv-label">Detected Devices</div>
-              <div className="kv-value mono">
-                {devices.length === 0
-                  ? "None"
-                  : devices.map((d) => `${d.serial} (${d.state})`).join(", ")}
-              </div>
-            </div>
-            <div className="kv-item">
-              <div className="kv-label">Companion Status</div>
-              <div className="kv-value mono">
-                {session.phase} ({session.transport})
-              </div>
-            </div>
-            <div className="kv-item">
-              <div className="kv-label">Wireless Engine</div>
-              <div className="kv-value mono">
-                {wireless.phase} · mDNS={wireless.mdnsSupported ? "yes" : "no"}
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <section className="card">
-          <div className="card-header">
-            <div>
-              <h2 className="card-title">Video Stream, Decoder &amp; Input</h2>
-              <p className="card-desc">Embedded scrcpy v5.0.1 &amp; WebGL2 pipeline health</p>
-            </div>
-            <span
-              className={`badge ${
-                mirror.phase === "streaming"
-                  ? "ok"
-                  : mirror.phase === "error"
-                    ? "err"
-                    : ""
-              }`}
-            >
-              {mirror.phase}
-            </span>
-          </div>
-          <div className="kv-grid">
-            <div className="kv-item">
-              <div className="kv-label">scrcpy Engine</div>
-              <div className="kv-value mono">
-                {mirrorEnv?.scrcpyVersion ?? "Unavailable"}
-              </div>
-            </div>
-            <div className="kv-item">
-              <div className="kv-label">Video Packets / Frames</div>
-              <div className="kv-value mono">
-                {mirror.packetsReceived} pkts · {mirror.framesDecoded} dec ({mirror.nonBlackFrames} visible)
-              </div>
-            </div>
-            <div className="kv-item">
-              <div className="kv-label">Decoder &amp; Surface</div>
-              <div className="kv-value mono">
-                {mirror.decoderName ?? "avcodec-63"} ·{" "}
-                {renderTelemetry.wsConnected
-                  ? `WebGL2 ${renderTelemetry.renderedFrames}f (${renderTelemetry.fps} FPS)`
-                  : "WebGL2 idle"}
-              </div>
-            </div>
-            <div className="kv-item">
-              <div className="kv-label">Input Channel</div>
-              <div className="kv-value mono">
-                {controlStatus.active ? `${controlStatus.mode} (${controlStatus.activePointers} ptrs)` : "Inactive"}
-              </div>
-            </div>
-          </div>
-        </section>
       </div>
 
       {(session.lastError || mirror.lastError || controlStatus.lastError || renderTelemetry.renderError) && (
         <section className="alert err">
           <div>
             <div className="alert-title">Last Technical Error Details</div>
-            <div className="mono" style={{ fontSize: 12, color: "var(--text-secondary)" }}>
+            <div className="mono" style={{ fontSize: 12, color: "var(--text-secondary)", marginTop: 4 }}>
               {mirror.lastError ??
                 renderTelemetry.renderError ??
                 controlStatus.lastError ??
@@ -252,52 +207,243 @@ export function DiagnosticsView({
         </section>
       )}
 
-      <section className="card">
-        <div className="card-header">
-          <div>
-            <h2 className="card-title">Recent Stream &amp; Engine Logs</h2>
-            <p className="card-desc">Sanitized backend diagnostics</p>
+      <div className="field-stack" style={{ gap: 12 }}>
+        <CollapsibleSection
+          title="ADB & Toolchain"
+          badge={
+            <StatusIndicator
+              tone={env?.available ? "ok" : "err"}
+              label={env?.available ? "ADB Ready" : "ADB Missing"}
+            />
+          }
+        >
+          <div className="kv-grid" style={{ paddingTop: 12 }}>
+            <div className="kv-item">
+              <div className="kv-label">ADB Version</div>
+              <div className="kv-value mono">{env?.version ?? "Unavailable"}</div>
+            </div>
+            <div className="kv-item">
+              <div className="kv-label">Executable Path</div>
+              <div className="kv-value mono" style={{ wordBreak: "break-all" }}>
+                {env?.executablePath ?? "—"}
+              </div>
+            </div>
+            <div className="kv-item">
+              <div className="kv-label">Bundled Companion APK</div>
+              <div className="kv-value mono">
+                {env?.bundledApkExists ? "Present" : "Missing"}
+              </div>
+            </div>
           </div>
-        </div>
-        <div className="engine-log-box mono">
-          {mirror.recentLogs.length === 0
-            ? "No engine logs recorded in this session."
-            : mirror.recentLogs.join("\n")}
-        </div>
-      </section>
+        </CollapsibleSection>
 
-      <section className="card">
-        <div className="card-header">
-          <div>
-            <h2 className="card-title">
-              <TerminalSquare size={15} style={{ verticalAlign: "-2px", marginRight: 6 }} />
-              Developer Loopback Companion Test
-            </h2>
+        <CollapsibleSection
+          title="Device Connection & Network"
+          badge={<StatusIndicator mono label={`${devices.length} device(s)`} />}
+        >
+          <div className="kv-grid" style={{ paddingTop: 12 }}>
+            <div className="kv-item">
+              <div className="kv-label">Detected Serials</div>
+              <div className="kv-value mono">
+                {devices.length === 0
+                  ? "None"
+                  : devices.map((d) => `${d.serial} (${d.state})`).join(", ")}
+              </div>
+            </div>
+            <div className="kv-item">
+              <div className="kv-label">Wireless Phase</div>
+              <div className="kv-value mono">
+                {wireless.phase} · mDNS={wireless.mdnsSupported ? "yes" : "no"}
+              </div>
+            </div>
+            <div className="kv-item">
+              <div className="kv-label">Active Wireless Endpoint</div>
+              <div className="kv-value mono">
+                {wireless.activeHost && wireless.activePort
+                  ? `${wireless.activeHost}:${wireless.activePort}`
+                  : "—"}
+              </div>
+            </div>
+          </div>
+        </CollapsibleSection>
+
+        <CollapsibleSection
+          title="Companion Session"
+          badge={<StatusIndicator tone={session.phase === "connected" ? "ok" : "idle"} label={session.phase} />}
+        >
+          <div className="kv-grid" style={{ paddingTop: 12 }}>
+            <div className="kv-item">
+              <div className="kv-label">Session Transport</div>
+              <div className="kv-value mono">{session.transport}</div>
+            </div>
+            <div className="kv-item">
+              <div className="kv-label">Forwarded Loopback Port</div>
+              <div className="kv-value mono tabular">
+                {session.localPort ?? "—"} → {session.remotePort}
+              </div>
+            </div>
+            <div className="kv-item">
+              <div className="kv-label">Ping RTT</div>
+              <div className="kv-value mono tabular">
+                {session.lastPingRttMs !== null ? `${session.lastPingRttMs} ms` : "—"}
+              </div>
+            </div>
+            <div className="kv-item">
+              <div className="kv-label">Session ID</div>
+              <div className="kv-value mono">{session.sessionId ?? "—"}</div>
+            </div>
+          </div>
+        </CollapsibleSection>
+
+        <CollapsibleSection
+          title="Decoder & Process Status"
+          badge={
+            <StatusIndicator
+              tone={mirror.phase === "streaming" ? "ok" : mirror.phase === "error" ? "err" : "idle"}
+              label={mirror.phase}
+            />
+          }
+        >
+          <div className="kv-grid" style={{ paddingTop: 12 }}>
+            <div className="kv-item">
+              <div className="kv-label">scrcpy Engine</div>
+              <div className="kv-value mono">{mirrorEnv?.scrcpyVersion ?? "Unavailable"}</div>
+            </div>
+            <div className="kv-item">
+              <div className="kv-label">Decoder</div>
+              <div className="kv-value mono">{mirror.decoderName ?? "avcodec-63 (H.264)"}</div>
+            </div>
+            <div className="kv-item">
+              <div className="kv-label">Packets / Decoded</div>
+              <div className="kv-value mono tabular">
+                {mirror.packetsReceived} pkts · {mirror.framesDecoded} dec ({mirror.nonBlackFrames} visible)
+              </div>
+            </div>
+            <div className="kv-item">
+              <div className="kv-label">Avg / Max Decode Latency</div>
+              <div className="kv-value mono tabular">
+                {pm ? `${(pm.avgDecodeUs / 1000).toFixed(2)} ms / ${(pm.maxDecodeUs / 1000).toFixed(2)} ms` : "—"}
+              </div>
+            </div>
+            <div className="kv-item">
+              <div className="kv-label">Target vs Stream Bitrate</div>
+              <div className="kv-value mono tabular">
+                {mirror.config.maxFps} FPS@{mirror.config.videoBitRate} · {pm ? `${pm.bitrateKbps} kbps` : "—"}
+              </div>
+            </div>
+            <div className="kv-item">
+              <div className="kv-label">PID / Resizes / Errors</div>
+              <div className="kv-value mono tabular">
+                pid={mirror.pid ?? "—"} · resets={pm?.resolutionChanges ?? 0} · err={pm?.decoderErrors ?? 0}
+              </div>
+            </div>
+          </div>
+        </CollapsibleSection>
+
+        <CollapsibleSection
+          title="WebSocket & WebGL2 Renderer"
+          badge={
+            <StatusIndicator
+              tone={renderTelemetry.wsConnected ? "ok" : "idle"}
+              label={renderTelemetry.wsConnected ? `${renderTelemetry.fps} FPS` : "Idle"}
+            />
+          }
+        >
+          <div className="kv-grid" style={{ paddingTop: 12 }}>
+            <div className="kv-item">
+              <div className="kv-label">WS Loopback Port</div>
+              <div className="kv-value mono tabular">{mirror.wsPort ?? "—"}</div>
+            </div>
+            <div className="kv-item">
+              <div className="kv-label">WS Frames Sent / Coalesced</div>
+              <div className="kv-value mono tabular">
+                {pm ? `${pm.wsFramesSent} / ${pm.wsCoalescedFrames} (err=${pm.wsErrors})` : "—"}
+              </div>
+            </div>
+            <div className="kv-item">
+              <div className="kv-label">Avg WS Vectored Send</div>
+              <div className="kv-value mono tabular">
+                {pm ? `${(pm.avgWsSendUs / 1000).toFixed(2)} ms` : "—"}
+              </div>
+            </div>
+            <div className="kv-item">
+              <div className="kv-label">WebGL2 Rendered / Stale</div>
+              <div className="kv-value mono tabular">
+                {renderTelemetry.renderedFrames} ({renderTelemetry.fps} FPS) · stale={renderTelemetry.staleFrames ?? 0}
+              </div>
+            </div>
+            <div className="kv-item">
+              <div className="kv-label">Texture Upload / Draw</div>
+              <div className="kv-value mono tabular">
+                {renderTelemetry.avgUploadMs ?? 0} ms / {renderTelemetry.avgDrawMs ?? 0} ms
+              </div>
+            </div>
+          </div>
+        </CollapsibleSection>
+
+        <CollapsibleSection
+          title="Input Channel"
+          badge={<StatusIndicator tone={controlStatus.active ? "ok" : "idle"} label={controlStatus.active ? controlStatus.mode : "Inactive"} />}
+          defaultOpen={false}
+        >
+          <div className="kv-grid" style={{ paddingTop: 12 }}>
+            <div className="kv-item">
+              <div className="kv-label">Profile</div>
+              <div className="kv-value">{controlStatus.profileName ?? "—"}</div>
+            </div>
+            <div className="kv-item">
+              <div className="kv-label">Active Pointers</div>
+              <div className="kv-value mono tabular">{controlStatus.activePointers}</div>
+            </div>
+            <div className="kv-item">
+              <div className="kv-label">Display Dimensions</div>
+              <div className="kv-value mono tabular">
+                {controlStatus.displayWidth && controlStatus.displayHeight
+                  ? `${controlStatus.displayWidth}×${controlStatus.displayHeight}`
+                  : "—"}
+              </div>
+            </div>
+          </div>
+        </CollapsibleSection>
+
+        <CollapsibleSection title="Recent Stream & Engine Logs" defaultOpen={true}>
+          <div className="engine-log-box mono" style={{ marginTop: 12 }}>
+            {mirror.recentLogs.length === 0
+              ? "No engine logs recorded in this session."
+              : mirror.recentLogs.join("\n")}
+          </div>
+        </CollapsibleSection>
+
+        <CollapsibleSection title="Developer Loopback Companion Test" defaultOpen={false}>
+          <div style={{ paddingTop: 12, display: "flex", flexDirection: "column", gap: 10 }}>
             <p className="card-desc">
               Connect to a local mock companion TCP process on 127.0.0.1 for protocol verification.
             </p>
+            <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+              <div style={{ width: 150 }}>
+                <GlassInput
+                  mono
+                  type="number"
+                  min={1024}
+                  max={65535}
+                  value={loopbackPort}
+                  onChange={(e) => setLoopbackPort(e.target.value)}
+                />
+              </div>
+              <GlassButton
+                variant="secondary"
+                disabled={busy || session.phase === "connected"}
+                icon={<TerminalSquare size={15} />}
+                onClick={() =>
+                  onBeginDirectConnection("127.0.0.1", Number(loopbackPort) || 38271)
+                }
+              >
+                Connect Mock Loopback
+              </GlassButton>
+            </div>
           </div>
-        </div>
-        <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
-          <input
-            className="input mono"
-            style={{ width: 140 }}
-            type="number"
-            min={1024}
-            max={65535}
-            value={loopbackPort}
-            onChange={(e) => setLoopbackPort(e.target.value)}
-          />
-          <button
-            type="button"
-            className="btn"
-            disabled={busy || session.phase === "connected"}
-            onClick={() => onBeginDirectConnection("127.0.0.1", Number(loopbackPort) || 38271)}
-          >
-            Connect Mock Loopback
-          </button>
-        </div>
-      </section>
+        </CollapsibleSection>
+      </div>
     </>
   );
 }

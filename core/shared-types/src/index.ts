@@ -83,6 +83,8 @@ export interface ConnectionSessionInfo {
   lastError: string | null;
 }
 
+export type ThemePreference = "dark" | "light" | "system";
+
 export interface DesktopSettings {
   adbPathOverride: string | null;
   preferredLocalPort: number;
@@ -91,6 +93,8 @@ export interface DesktopSettings {
   refreshIntervalSeconds: number;
   companionApkPathOverride: string | null;
   scrcpyPathOverride: string | null;
+  theme?: ThemePreference;
+  reducedVisualEffects?: boolean;
 }
 
 export type MirrorPhase =

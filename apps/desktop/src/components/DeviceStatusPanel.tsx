@@ -1,5 +1,6 @@
 import { Activity, BatteryCharging, RefreshCw, Unplug } from "lucide-react";
 import type { ConnectionSessionInfo } from "@droidbridge/shared-types";
+import { GlassButton, GlassSurface, StatusIndicator } from "./ui";
 
 interface DeviceStatusPanelProps {
   session: ConnectionSessionInfo;
@@ -21,14 +22,20 @@ export function DeviceStatusPanel({
     return null;
   }
   const isMockLoopback = session.deviceSerial?.startsWith("loopback:") ?? false;
+  const transportLabel = isMockLoopback
+    ? "Local Test Channel"
+    : session.transport === "wifi-adb" || session.transport === "wifi-tcp"
+      ? "Wi-Fi Connection"
+      : "USB Cable";
 
   return (
-    <section className="card">
+    <GlassSurface as="section" material="regular" padding="standard" radius="standard">
       <div className="card-header">
         <div>
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
             <h2 className="card-title">{status.deviceName}</h2>
-            {isMockLoopback && <span className="badge warn">TEST MODE (LOOPBACK)</span>}
+            <StatusIndicator tone="ok" showDot label="Active Link" />
+            {isMockLoopback && <StatusIndicator tone="warn" label="Test Mode" />}
           </div>
           <p className="card-desc">
             {status.manufacturer} {status.model} · Android {status.androidVersion} (API{" "}
@@ -36,82 +43,68 @@ export function DeviceStatusPanel({
           </p>
         </div>
         <div className="toolbar">
-          <button
-            type="button"
-            className="btn"
+          <GlassButton
+            variant="secondary"
             disabled={busy}
+            icon={<Activity size={15} />}
             onClick={onPing}
           >
-            <Activity size={14} />
-            <span>Ping</span>
-          </button>
-          <button
-            type="button"
-            className="btn"
+            Ping
+          </GlassButton>
+          <GlassButton
+            variant="secondary"
             disabled={busy}
+            icon={<RefreshCw size={15} />}
             onClick={onRefreshStatus}
           >
-            <RefreshCw size={14} />
-            <span>Refresh</span>
-          </button>
-          <button
-            type="button"
-            className="btn btn-danger"
+            Refresh
+          </GlassButton>
+          <GlassButton
+            variant="danger"
             disabled={busy}
+            icon={<Unplug size={15} />}
             onClick={onDisconnect}
           >
-            <Unplug size={14} />
-            <span>Disconnect</span>
-          </button>
+            Disconnect
+          </GlassButton>
         </div>
       </div>
 
       <div className="kv-grid">
         <div className="kv-item">
           <div className="kv-label">Battery</div>
-          <div className="kv-value">
+          <div className="kv-value tabular">
             <BatteryCharging
-              size={13}
-              style={{ verticalAlign: "-2px", marginRight: 5 }}
+              size={14}
+              style={{ verticalAlign: "-2px", marginRight: 6, color: "var(--status-ok)" }}
             />
-            {status.battery.levelPercent}% (
+            {status.battery.levelPercent}% ·{" "}
             {status.battery.isCharging
-              ? `Charging · ${status.battery.chargeSource}`
-              : "Discharging"}
-            )
+              ? `Charging (${status.battery.chargeSource})`
+              : "On Battery"}
           </div>
         </div>
         <div className="kv-item">
-          <div className="kv-label">Orientation</div>
-          <div className="kv-value">{status.orientation}</div>
+          <div className="kv-label">Display Orientation</div>
+          <div className="kv-value" style={{ textTransform: "capitalize" }}>
+            {status.orientation.replace("_", " ")}
+          </div>
         </div>
         <div className="kv-item">
           <div className="kv-label">Companion Version</div>
-          <div className="kv-value mono">{status.companionVersion}</div>
+          <div className="kv-value mono tabular">{status.companionVersion}</div>
         </div>
         <div className="kv-item">
-          <div className="kv-label">Latency (PING/PONG)</div>
-          <div className="kv-value mono">
+          <div className="kv-label">Link Response</div>
+          <div className="kv-value mono tabular">
             {session.lastPingRttMs !== null ? `${session.lastPingRttMs} ms` : "—"}
           </div>
         </div>
         <div className="kv-item">
-          <div className="kv-label">Transport</div>
-          <div className="kv-value mono">
-            {isMockLoopback
-              ? `Mock Loopback (127.0.0.1:${session.localPort ?? "—"})`
-              : session.transport === "wifi-adb"
-                ? `Wi-Fi ADB (127.0.0.1:${session.localPort ?? "—"})`
-                : session.transport === "usb-adb"
-                  ? `USB ADB (127.0.0.1:${session.localPort ?? "—"})`
-                  : `Loopback (127.0.0.1:${session.localPort ?? "—"})`}
-          </div>
-        </div>
-        <div className="kv-item">
-          <div className="kv-label">Session ID</div>
-          <div className="kv-value mono">{session.sessionId ?? "—"}</div>
+          <div className="kv-label">Connection Method</div>
+          <div className="kv-value">{transportLabel}</div>
         </div>
       </div>
-    </section>
+    </GlassSurface>
   );
 }

@@ -11,10 +11,12 @@ import {
   type MirrorConfig,
   type MirrorEnvironmentStatus,
   type MirrorSessionInfo,
+  type ThemePreference,
   type WirelessStateInfo,
 } from "@droidbridge/shared-types";
 import { bridgeApi, isTauriRuntime } from "./types/ipc";
-import { Sidebar, type NavTab } from "./components/Sidebar";
+import { AppShell, type NavTab } from "./components/layout";
+import { GlassButton, GlassDialog } from "./components/ui";
 import { HomeView } from "./components/HomeView";
 import { MirrorView } from "./components/MirrorView";
 import { ControlsView } from "./components/ControlsView";
@@ -45,6 +47,8 @@ const INITIAL_SETTINGS: DesktopSettings = {
   refreshIntervalSeconds: 4,
   companionApkPathOverride: null,
   scrcpyPathOverride: null,
+  theme: "dark",
+  reducedVisualEffects: false,
 };
 
 const DEFAULT_MIRROR_CONFIG: MirrorConfig = {
@@ -139,6 +143,7 @@ export function App() {
   const [busy, setBusy] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [startupNotice, setStartupNotice] = useState<string | null>(null);
+  const [confirmDisconnectOpen, setConfirmDisconnectOpen] = useState(false);
   const didAutoConnectRef = useRef(false);
 
   const handleSelectTab = useCallback((nextTab: NavTab) => {
@@ -326,21 +331,41 @@ export function App() {
     [mirrorConfig],
   );
 
-  const handleDisconnectSession = () => {
-    const mirrorBusy = mirror.phase !== "idle" && mirror.phase !== "error";
-    if (
-      (mirrorBusy || controlStatus.active) &&
-      !window.confirm(
-        "Disconnecting will stop active screen streaming and game controls. Continue?",
-      )
-    ) {
-      return;
-    }
+  const executeDisconnectSession = () => {
     void runAction(async () => {
       setSession(await bridgeApi.disconnectSession());
       setMirror(await bridgeApi.getMirrorStatus());
       setControlStatus(await bridgeApi.getControlStatus());
       setRenderTelemetry(INITIAL_RENDER_TELEMETRY);
+    });
+  };
+
+  const handleDisconnectSession = () => {
+    const mirrorBusy = mirror.phase !== "idle" && mirror.phase !== "error";
+    if (mirrorBusy || controlStatus.active) {
+      setConfirmDisconnectOpen(true);
+      return;
+    }
+    executeDisconnectSession();
+  };
+
+  const handleChangeTheme = (theme: ThemePreference) => {
+    setSettings((prev) => {
+      const next = { ...prev, theme };
+      if (isTauriRuntime()) {
+        void bridgeApi.updateSettings(next).then(setSettings).catch(() => {});
+      }
+      return next;
+    });
+  };
+
+  const handleToggleReducedEffects = () => {
+    setSettings((prev) => {
+      const next = { ...prev, reducedVisualEffects: !prev.reducedVisualEffects };
+      if (isTauriRuntime()) {
+        void bridgeApi.updateSettings(next).then(setSettings).catch(() => {});
+      }
+      return next;
     });
   };
 
@@ -358,34 +383,19 @@ export function App() {
   };
 
   return (
-    <div className="app-shell">
-      <Sidebar
-        activeTab={tab}
-        onSelectTab={handleSelectTab}
-        session={session}
-        mirror={mirror}
-        controlStatus={controlStatus}
-        adbReady={env?.available ?? true}
-      />
-
-      <main className="main-area">
-        {startupNotice && (
-          <div className="alert warn" style={{ marginBottom: 14 }}>
-            <div style={{ flex: 1 }}>
-              <div className="alert-title">Local Storage Notice</div>
-              <div style={{ color: "var(--text-secondary)", fontSize: 12 }}>
-                {startupNotice}
-              </div>
-            </div>
-            <button
-              type="button"
-              className="btn"
-              onClick={() => setStartupNotice(null)}
-            >
-              Dismiss
-            </button>
-          </div>
-        )}
+    <AppShell
+      activeTab={tab}
+      onSelectTab={handleSelectTab}
+      session={session}
+      mirror={mirror}
+      controlStatus={controlStatus}
+      settings={settings}
+      adbReady={env?.available ?? true}
+      startupNotice={startupNotice}
+      onDismissStartupNotice={() => setStartupNotice(null)}
+      onChangeTheme={handleChangeTheme}
+      onToggleReducedEffects={handleToggleReducedEffects}
+    >
 
         {tab === "home" && (
           <HomeView
@@ -457,6 +467,7 @@ export function App() {
             profiles={profiles}
             activeProfile={activeProfile}
             controlStatus={controlStatus}
+            renderTelemetry={renderTelemetry}
             showOverlays={showOverlays}
             overlayOpacity={overlayOpacity}
             busy={busy}
@@ -725,6 +736,9 @@ export function App() {
         {tab === "settings" && (
           <SettingsView
             settings={settings}
+            mirrorConfig={mirrorConfig}
+            showOverlays={showOverlays}
+            overlayOpacity={overlayOpacity}
             busy={busy}
             onSave={(next) =>
               void runAction(async () => {
@@ -733,6 +747,10 @@ export function App() {
                 await syncAll();
               })
             }
+            onChangeMirrorConfig={setMirrorConfig}
+            onToggleOverlays={() => setShowOverlays((v) => !v)}
+            onChangeOverlayOpacity={setOverlayOpacity}
+            onOpenControls={() => handleSelectTab("controls")}
             onOpenDiagnostics={() => handleSelectTab("diagnostics")}
           />
         )}
@@ -757,8 +775,30 @@ export function App() {
             }
           />
         )}
-      </main>
-    </div>
+
+      <GlassDialog
+        open={confirmDisconnectOpen}
+        title="Disconnect Active Session?"
+        description="Disconnecting will stop active screen streaming and game controls."
+        onClose={() => setConfirmDisconnectOpen(false)}
+        footer={
+          <>
+            <GlassButton variant="secondary" onClick={() => setConfirmDisconnectOpen(false)}>
+              Keep Connected
+            </GlassButton>
+            <GlassButton
+              variant="danger"
+              onClick={() => {
+                setConfirmDisconnectOpen(false);
+                executeDisconnectSession();
+              }}
+            >
+              Disconnect
+            </GlassButton>
+          </>
+        }
+      />
+    </AppShell>
   );
 }
 

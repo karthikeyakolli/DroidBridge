@@ -1,0 +1,203 @@
+/* DroidBridge V1 — Adaptive Liquid Glass Design System Tokens */
+
+:root {
+  /* Typography */
+  --font-sans: "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "Cascadia Code", "Cascadia Mono", "Consolas", monospace;
+
+  /* Type scale */
+  --text-title: 27px;
+  --text-section: 19px;
+  --text-card: 15.5px;
+  --text-body: 13.5px;
+  --text-nav: 13.5px;
+  --text-btn: 13.5px;
+  --text-secondary-size: 12px;
+  --text-micro: 11px;
+
+  /* Spacing & Shell dimensions */
+  --shell-pad: 12px;
+  --sidebar-width: 224px;
+  --sidebar-collapsed: 72px;
+  --topbar-height: 60px;
+
+  /* Radii */
+  --radius-input: 10px;
+  --radius-btn-sm: 11px;
+  --radius-btn: 12px;
+  --radius-card-compact: 13px;
+  --radius-card: 16px;
+  --radius-panel: 18px;
+  --radius-modal: 20px;
+  --radius-sidebar: 22px;
+  --radius-pill: 999px;
+
+  /* Motion tokens */
+  --ease-glass: cubic-bezier(0.22, 1, 0.36, 1);
+  --dur-fast: 120ms;
+  --dur-standard: 170ms;
+  --dur-panel: 210ms;
+  --dur-dialog: 220ms;
+
+  /* Dark Theme (Default) */
+  --bg-main: #0b1018;
+  --bg-secondary: #101722;
+  --bg-canvas-well: #06090f;
+  --bg-input: rgba(9, 13, 21, 0.72);
+  --bg-ambient-1: rgba(56, 139, 253, 0.14);
+  --bg-ambient-2: rgba(100, 213, 232, 0.1);
+
+  --text-primary: #f4f7fb;
+  --text-secondary: #a8b4c4;
+  --text-muted: #768499;
+
+  --accent: #79bfff;
+  --accent-solid: #2f89ea;
+  --accent-hover: #3b96f6;
+  --cyan: #64d5e8;
+  --status-ok: #55d6a0;
+  --status-warn: #f2c66d;
+  --status-err: #f07882;
+  --status-idle: #768499;
+
+  /* Semantic subtle washes */
+  --ok-bg: rgba(85, 214, 160, 0.12);
+  --ok-border: rgba(85, 214, 160, 0.32);
+  --warn-bg: rgba(242, 198, 109, 0.12);
+  --warn-border: rgba(242, 198, 109, 0.34);
+  --err-bg: rgba(240, 120, 130, 0.13);
+  --err-border: rgba(240, 120, 130, 0.36);
+
+  /* Three Adaptive Liquid Glass Materials (Dark) */
+  --glass-regular-bg: rgba(255, 255, 255, 0.085);
+  --glass-regular-filter: blur(20px) saturate(145%);
+  --glass-regular-border: rgba(255, 255, 255, 0.13);
+
+  --glass-clear-bg: rgba(255, 255, 255, 0.055);
+  --glass-clear-filter: blur(12px) saturate(160%);
+  --glass-clear-border: rgba(255, 255, 255, 0.16);
+
+  --glass-floating-bg: rgba(24, 33, 46, 0.82);
+  --glass-floating-filter: blur(22px) saturate(155%);
+  --glass-floating-border: rgba(255, 255, 255, 0.15);
+
+  --glass-specular-top: rgba(255, 255, 255, 0.14);
+  --glass-surface-hover: rgba(255, 255, 255, 0.12);
+  --glass-surface-active: rgba(121, 191, 255, 0.16);
+  --glass-border-focus: rgba(121, 191, 255, 0.65);
+
+  --shadow-card: 0 8px 28px rgba(4, 8, 15, 0.36);
+  --shadow-floating: 0 18px 46px rgba(3, 6, 12, 0.56);
+  --shadow-primary: 0 6px 18px rgba(47, 137, 234, 0.3);
+
+  --select-option-bg: #151e2c;
+  --select-option-fg: #f4f7fb;
+  --scrollbar-thumb: rgba(168, 180, 196, 0.24);
+  --scrollbar-thumb-hover: rgba(168, 180, 196, 0.38);
+}
+
+:root[data-theme="light"] {
+  --bg-main: #f2f5f9;
+  --bg-secondary: #e9eef4;
+  --bg-canvas-well: #dce3ec;
+  --bg-input: rgba(255, 255, 255, 0.78);
+  --bg-ambient-1: rgba(35, 133, 219, 0.11);
+  --bg-ambient-2: rgba(45, 178, 207, 0.1);
+
+  --text-primary: #182333;
+  --text-secondary: #536274;
+  --text-muted: #68778a;
+
+  --accent: #2385db;
+  --accent-solid: #2385db;
+  --accent-hover: #1b73c2;
+  --cyan: #0e95ad;
+  --status-ok: #0d9663;
+  --status-warn: #b7770d;
+  --status-err: #c93b49;
+  --status-idle: #68778a;
+
+  --ok-bg: rgba(13, 150, 99, 0.11);
+  --ok-border: rgba(13, 150, 99, 0.28);
+  --warn-bg: rgba(183, 119, 13, 0.11);
+  --warn-border: rgba(183, 119, 13, 0.3);
+  --err-bg: rgba(201, 59, 73, 0.1);
+  --err-border: rgba(201, 59, 73, 0.28);
+
+  --glass-regular-bg: rgba(255, 255, 255, 0.74);
+  --glass-regular-filter: blur(20px) saturate(145%);
+  --glass-regular-border: rgba(24, 35, 51, 0.11);
+
+  --glass-clear-bg: rgba(255, 255, 255, 0.56);
+  --glass-clear-filter: blur(12px) saturate(155%);
+  --glass-clear-border: rgba(24, 35, 51, 0.13);
+
+  --glass-floating-bg: rgba(255, 255, 255, 0.9);
+  --glass-floating-filter: blur(22px) saturate(160%);
+  --glass-floating-border: rgba(24, 35, 51, 0.13);
+
+  --glass-specular-top: rgba(255, 255, 255, 0.85);
+  --glass-surface-hover: rgba(24, 35, 51, 0.06);
+  --glass-surface-active: rgba(35, 133, 219, 0.12);
+  --glass-border-focus: rgba(35, 133, 219, 0.65);
+
+  --shadow-card: 0 6px 22px rgba(24, 35, 51, 0.08);
+  --shadow-floating: 0 16px 40px rgba(24, 35, 51, 0.14);
+  --shadow-primary: 0 6px 16px rgba(35, 133, 219, 0.24);
+
+  --select-option-bg: #ffffff;
+  --select-option-fg: #182333;
+  --scrollbar-thumb: rgba(24, 35, 51, 0.18);
+  --scrollbar-thumb-hover: rgba(24, 35, 51, 0.3);
+}
+
+/* Reduced Visual Effects Mode + OS Accessibility Preferences */
+:root[data-reduced-effects="true"] {
+  --glass-regular-bg: #141c28;
+  --glass-clear-bg: #111824;
+  --glass-floating-bg: #182231;
+  --glass-regular-filter: none;
+  --glass-clear-filter: none;
+  --glass-floating-filter: none;
+  --glass-regular-border: rgba(255, 255, 255, 0.16);
+  --glass-clear-border: rgba(255, 255, 255, 0.18);
+  --glass-floating-border: rgba(255, 255, 255, 0.2);
+  --dur-fast: 0ms;
+  --dur-standard: 0ms;
+  --dur-panel: 0ms;
+  --dur-dialog: 0ms;
+}
+
+:root[data-theme="light"][data-reduced-effects="true"] {
+  --glass-regular-bg: #ffffff;
+  --glass-clear-bg: #f6f8fb;
+  --glass-floating-bg: #ffffff;
+  --glass-regular-border: rgba(24, 35, 51, 0.16);
+  --glass-clear-border: rgba(24, 35, 51, 0.16);
+  --glass-floating-border: rgba(24, 35, 51, 0.2);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --glass-regular-bg: #141c28;
+    --glass-clear-bg: #111824;
+    --glass-floating-bg: #182231;
+    --glass-regular-filter: none;
+    --glass-clear-filter: none;
+    --glass-floating-filter: none;
+  }
+  :root[data-theme="light"] {
+    --glass-regular-bg: #ffffff;
+    --glass-clear-bg: #f6f8fb;
+    --glass-floating-bg: #ffffff;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-fast: 0ms;
+    --dur-standard: 0ms;
+    --dur-panel: 0ms;
+    --dur-dialog: 0ms;
+  }
+}

@@ -25,6 +25,15 @@ import type {
   MirrorSessionInfo,
 } from "@droidbridge/shared-types";
 import { EmbeddedPhoneScreen, type RenderTelemetry } from "./EmbeddedPhoneScreen";
+import {
+  GlassButton,
+  GlassSelect,
+  GlassSlider,
+  GlassSurface,
+  IconButton,
+  SegmentedControl,
+  StatusIndicator,
+} from "./ui";
 
 interface MirrorViewProps {
   devices: AdbDevice[];
@@ -35,6 +44,7 @@ interface MirrorViewProps {
   profiles: ControlProfile[];
   activeProfile: ControlProfile | null;
   controlStatus: ControlSessionStatus;
+  renderTelemetry: RenderTelemetry;
   showOverlays: boolean;
   overlayOpacity: number;
   busy: boolean;
@@ -59,29 +69,55 @@ interface MirrorViewProps {
   onRenderTelemetry: (metrics: RenderTelemetry) => void;
 }
 
-function humanMirrorStatus(mirror: MirrorSessionInfo, renderedFrames: number): {
+type QualityPresetId = "smooth" | "balanced" | "high" | "custom";
+
+const QUALITY_PRESETS: Record<
+  Exclude<QualityPresetId, "custom">,
+  { maxSize: number; maxFps: number; videoBitRate: string }
+> = {
+  smooth: { maxSize: 720, maxFps: 30, videoBitRate: "2M" },
+  balanced: { maxSize: 1280, maxFps: 30, videoBitRate: "4M" },
+  high: { maxSize: 1280, maxFps: 60, videoBitRate: "8M" },
+};
+
+function detectPreset(config: MirrorConfig): QualityPresetId {
+  if (config.maxSize === 720 && config.maxFps === 30 && config.videoBitRate === "2M") {
+    return "smooth";
+  }
+  if (config.maxSize === 1280 && config.maxFps === 30 && config.videoBitRate === "4M") {
+    return "balanced";
+  }
+  if (config.maxSize === 1280 && config.maxFps === 60 && config.videoBitRate === "8M") {
+    return "high";
+  }
+  return "custom";
+}
+
+function humanMirrorStatus(
+  mirror: MirrorSessionInfo,
+  renderedFrames: number,
+): {
   label: string;
-  tone: "ok" | "warn" | "err" | "";
+  tone: "ok" | "warn" | "err" | "idle";
 } {
   switch (mirror.phase) {
     case "discovering":
-      return { label: "Discovering Phone", tone: "warn" };
     case "connecting":
       return { label: "Connecting", tone: "warn" };
     case "starting":
-      return { label: "Starting Screen", tone: "warn" };
+      return { label: "Starting", tone: "warn" };
     case "receiving_video":
       return { label: "Receiving Video", tone: "warn" };
     case "streaming":
       return renderedFrames > 0
-        ? { label: "Streaming Live", tone: "ok" }
-        : { label: "Receiving Video", tone: "warn" };
+        ? { label: "Streaming", tone: "ok" }
+        : { label: "Starting", tone: "warn" };
     case "reconnecting":
       return { label: "Reconnecting", tone: "warn" };
     case "error":
-      return { label: "Streaming Failed", tone: "err" };
+      return { label: "Failed", tone: "err" };
     default:
-      return { label: "Disconnected", tone: "" };
+      return { label: "Disconnected", tone: "idle" };
   }
 }
 
@@ -94,6 +130,7 @@ export function MirrorView({
   profiles,
   activeProfile,
   controlStatus,
+  renderTelemetry,
   showOverlays,
   overlayOpacity,
   busy,
@@ -149,6 +186,9 @@ export function MirrorView({
     activeDevice.state === "device";
 
   const statusBadge = humanMirrorStatus(mirror, renderedFrames);
+  const currentPreset = detectPreset(config);
+  const selectedFps = isActive ? mirror.config.maxFps : config.maxFps;
+  const achievedFps = isActive ? renderTelemetry.fps : 0;
 
   const handleFullscreen = () => {
     const el = stageCardRef.current;
@@ -180,115 +220,65 @@ export function MirrorView({
 
   return (
     <>
-      <header className="page-header">
-        <div>
-          <h1 className="page-title">Play</h1>
-          <p className="page-subtitle">
-            Live embedded Android screen with keyboard, mouse, and touch controls.
-          </p>
-        </div>
-        <div className="toolbar" style={{ flexWrap: "wrap" }}>
-          <span className={`badge ${statusBadge.tone}`}>{statusBadge.label}</span>
-          <span className="badge mono">
-            <RotateCw size={11} />
-            {mirror.orientation === "landscape" ? "Landscape" : "Portrait"}
-          </span>
-
-          <button type="button" className="btn" disabled={busy} onClick={onRefresh}>
-            <RefreshCw size={14} />
-          </button>
-
-          <button type="button" className="btn" onClick={onToggleOverlays}>
-            {showOverlays ? <Eye size={14} /> : <EyeOff size={14} />}
-            <span>{showOverlays ? "Overlays On" : "Overlays Hidden"}</span>
-          </button>
-
-          <button type="button" className="btn" onClick={onGoToControls}>
-            <Gamepad2 size={14} />
-            <span>Edit Controls</span>
-          </button>
-
-          <button
-            type="button"
-            className="btn"
-            disabled={!isActive}
-            onClick={handleFullscreen}
-          >
-            {document.fullscreenElement ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
-            <span>Fullscreen</span>
-          </button>
-
-          <button
-            type="button"
-            className="btn"
-            onClick={() => setShowSidebar((v) => !v)}
-          >
-            {showSidebar ? <PanelRightClose size={14} /> : <PanelRightOpen size={14} />}
-            <span>{showSidebar ? "Hide Panel" : "Show Panel"}</span>
-          </button>
-
-          {isActive ? (
-            <button
-              type="button"
-              className="btn btn-danger"
-              disabled={busy}
-              onClick={onStopMirroring}
-            >
-              <Square size={14} />
-              <span>Stop</span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              className="btn btn-primary"
-              disabled={!canStart}
-              onClick={() => activeDevice && onStartMirroring(activeDevice.serial)}
-            >
-              <Play size={14} />
-              <span>Start Play</span>
-            </button>
-          )}
-        </div>
-      </header>
-
       {diagnosticBanner && (
         <div className="alert err">
           <div>
             <div className="alert-title">
-              <AlertTriangle size={14} style={{ verticalAlign: "-2px", marginRight: 6 }} />
-              Screen Stream Notice
+              <AlertTriangle size={15} />
+              <span>Screen Stream Notice</span>
             </div>
-            <div style={{ color: "var(--text-secondary)", fontSize: 12 }}>
-              {diagnosticBanner}
-            </div>
+            <div className="alert-body">{diagnosticBanner}</div>
           </div>
-          <button type="button" className="btn" onClick={onGoToDiagnostics}>
+          <GlassButton variant="secondary" onClick={onGoToDiagnostics}>
             Diagnostics
-          </button>
+          </GlassButton>
         </div>
       )}
 
       <div className={`play-workspace ${!showSidebar ? "sidebar-hidden" : ""}`}>
-        <section ref={stageCardRef} className="card play-stage-card">
-          <div className="play-topbar">
-            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <strong>{activeDevice?.model ?? "No Phone Selected"}</strong>
+        <GlassSurface
+          as="section"
+          material="regular"
+          padding="none"
+          radius="panel"
+          className="play-stage-card"
+        >
+          {/* Floating Clear Glass Play Toolbar (Never overlays or blurs video pixels) */}
+          <div className="play-floating-toolbar glass-clear">
+            <div className="play-metrics-strip">
+              <strong style={{ fontSize: 14.5 }}>
+                {activeDevice?.model ?? "No Phone Selected"}
+              </strong>
+
+              <StatusIndicator tone={statusBadge.tone} showDot label={statusBadge.label} />
+
+              <StatusIndicator
+                mono
+                icon={<RotateCw size={11} />}
+                label={mirror.orientation === "landscape" ? "Landscape" : "Portrait"}
+              />
+
               {mirror.streamWidth && mirror.streamHeight && (
-                <span className="badge mono">
-                  {mirror.streamWidth}×{mirror.streamHeight}
-                </span>
+                <StatusIndicator mono label={`${mirror.streamWidth}×${mirror.streamHeight}`} />
               )}
-              {controlStatus.active && (
-                <span className={`badge ${controlStatus.mode === "interact" ? "ok" : "warn"}`}>
-                  {controlStatus.mode === "interact" ? "Keyboard & Mouse Active" : "Edit Mode"}
+
+              <div className="fps-pill tabular">
+                <span className="fps-pill-label">Target FPS</span>
+                <span className="fps-pill-value mono">{selectedFps}</span>
+              </div>
+
+              <div className="fps-pill tabular">
+                <span className="fps-pill-label">Actual FPS</span>
+                <span className={`fps-pill-value mono ${isActive && achievedFps > 0 ? "live" : ""}`}>
+                  {isActive ? achievedFps : "—"}
                 </span>
-              )}
+              </div>
             </div>
+
             <div className="toolbar">
               {controlStatus.active && (
-                <button
-                  type="button"
-                  className={`btn ${controlStatus.mode === "interact" ? "btn-primary" : ""}`}
+                <GlassButton
+                  variant={controlStatus.mode === "interact" ? "secondary" : "primary"}
                   onClick={() => {
                     const nextMode = controlStatus.mode === "interact" ? "edit" : "interact";
                     setEditOnPlay(nextMode === "edit");
@@ -296,207 +286,266 @@ export function MirrorView({
                   }}
                 >
                   {controlStatus.mode === "interact" ? "Controls: Play" : "Controls: Edit"}
-                </button>
+                </GlassButton>
               )}
+
               {!controlStatus.active && isActive && activeDevice?.state === "device" && (
-                <button
-                  type="button"
-                  className="btn btn-primary"
+                <GlassButton
+                  variant="secondary"
                   disabled={busy}
                   onClick={() => onStartControlSession(activeDevice.serial)}
                 >
                   Enable Touch &amp; Key Input
-                </button>
+                </GlassButton>
+              )}
+
+              <IconButton
+                label="Refresh device list"
+                size="sm"
+                disabled={busy}
+                onClick={onRefresh}
+              >
+                <RefreshCw size={15} />
+              </IconButton>
+
+              <GlassButton
+                variant="secondary"
+                icon={showOverlays ? <Eye size={15} /> : <EyeOff size={15} />}
+                onClick={onToggleOverlays}
+              >
+                {showOverlays ? "Overlays On" : "Overlays Hidden"}
+              </GlassButton>
+
+              <GlassButton
+                variant="secondary"
+                icon={<Gamepad2 size={15} />}
+                onClick={onGoToControls}
+              >
+                Edit Controls
+              </GlassButton>
+
+              <IconButton
+                label="Toggle fullscreen"
+                size="md"
+                disabled={!isActive}
+                onClick={handleFullscreen}
+              >
+                {document.fullscreenElement ? <Minimize2 size={17} /> : <Maximize2 size={17} />}
+              </IconButton>
+
+              <IconButton
+                label={showSidebar ? "Collapse side panel" : "Expand side panel"}
+                size="md"
+                active={showSidebar}
+                onClick={() => setShowSidebar((v) => !v)}
+              >
+                {showSidebar ? <PanelRightClose size={17} /> : <PanelRightOpen size={17} />}
+              </IconButton>
+
+              {isActive ? (
+                <GlassButton
+                  variant="danger"
+                  disabled={busy}
+                  icon={<Square size={14} />}
+                  onClick={onStopMirroring}
+                >
+                  Stop
+                </GlassButton>
+              ) : (
+                <GlassButton
+                  variant="primary"
+                  disabled={!canStart}
+                  icon={<Play size={15} />}
+                  onClick={() => activeDevice && onStartMirroring(activeDevice.serial)}
+                >
+                  Start Play
+                </GlassButton>
               )}
             </div>
           </div>
 
-          <EmbeddedPhoneScreen
-            mirror={mirror}
-            controlStatus={controlStatus}
-            activeProfile={activeProfile}
-            showOverlays={showOverlays}
-            overlayOpacity={overlayOpacity}
-            allowEditOnStream={editOnPlay && controlStatus.mode === "edit"}
-            selectedBindingId={selectedBindingId}
-            onSelectBinding={setSelectedBindingId}
-            onUpdateBinding={handleUpdateBinding}
-            onDispatchInput={onDispatchInput}
-            onDirectTouch={onDirectTouch}
-            onReleaseAll={onReleaseAll}
-            onStartMirror={
-              canStart && activeDevice
-                ? () => onStartMirroring(activeDevice.serial)
-                : undefined
-            }
-            onRenderTelemetry={(m) => {
-              setRenderedFrames(m.renderedFrames);
-              setRenderError(m.renderError);
-              onRenderTelemetry(m);
-            }}
-          />
-        </section>
+          <div ref={stageCardRef} style={{ display: "flex", flex: 1, minHeight: 0 }}>
+            <EmbeddedPhoneScreen
+              mirror={mirror}
+              controlStatus={controlStatus}
+              activeProfile={activeProfile}
+              showOverlays={showOverlays}
+              overlayOpacity={overlayOpacity}
+              allowEditOnStream={editOnPlay && controlStatus.mode === "edit"}
+              selectedBindingId={selectedBindingId}
+              onSelectBinding={setSelectedBindingId}
+              onUpdateBinding={handleUpdateBinding}
+              onDispatchInput={onDispatchInput}
+              onDirectTouch={onDirectTouch}
+              onReleaseAll={onReleaseAll}
+              onStartMirror={
+                canStart && activeDevice
+                  ? () => onStartMirroring(activeDevice.serial)
+                  : undefined
+              }
+              onRenderTelemetry={(m) => {
+                setRenderedFrames(m.renderedFrames);
+                setRenderError(m.renderError);
+                onRenderTelemetry(m);
+              }}
+            />
+          </div>
+        </GlassSurface>
 
         {showSidebar && (
           <aside className="mirror-sidebar-panel">
-            <section className="card">
+            <GlassSurface as="section" material="regular" padding="standard" radius="standard">
               <div className="card-header">
                 <div>
                   <h2 className="card-title">Controls &amp; Overlays</h2>
-                  <p className="card-desc">Click phone screen to aim/tap or press keys</p>
+                  <p className="card-desc">Click screen to touch or trigger mapped keys</p>
                 </div>
-              </div>
-              <div className="field-stack">
-                <div className="field-group">
-                  <label className="field-label" htmlFor="play-profile-select">
-                    Control Profile
-                  </label>
-                  <select
-                    id="play-profile-select"
-                    className="input"
-                    value={activeProfile?.id ?? ""}
-                    onChange={(e) => onSelectProfile(e.target.value)}
-                  >
-                    {profiles.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="field-group">
-                  <label className="field-label" htmlFor="play-overlay-opacity">
-                    Key Overlay Transparency ({Math.round(overlayOpacity * 100)}%)
-                  </label>
-                  <input
-                    id="play-overlay-opacity"
-                    type="range"
-                    min={0.2}
-                    max={1}
-                    step={0.05}
-                    value={overlayOpacity}
-                    onChange={(e) => onChangeOverlayOpacity(Number(e.target.value))}
+                {controlStatus.active && (
+                  <StatusIndicator
+                    tone={controlStatus.mode === "interact" ? "ok" : "warn"}
+                    label={controlStatus.mode === "interact" ? "Play Active" : "Edit Mode"}
                   />
-                </div>
+                )}
+              </div>
+
+              <div className="field-stack">
+                <GlassSelect
+                  id="play-profile-select"
+                  label="Control Profile"
+                  value={activeProfile?.id ?? ""}
+                  onChange={(e) => onSelectProfile(e.target.value)}
+                >
+                  {profiles.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </GlassSelect>
+
+                <GlassSlider
+                  id="play-overlay-opacity"
+                  label="Key Overlay Opacity"
+                  valueDisplay={`${Math.round(overlayOpacity * 100)}%`}
+                  min={0.2}
+                  max={1}
+                  step={0.05}
+                  value={overlayOpacity}
+                  onChange={onChangeOverlayOpacity}
+                />
 
                 <div style={{ display: "flex", gap: 8 }}>
-                  <button
-                    type="button"
-                    className="btn"
+                  <GlassButton
+                    variant="secondary"
                     style={{ flex: 1 }}
                     onClick={onGoToControls}
                   >
                     Customize Keys
-                  </button>
-                  <button
-                    type="button"
-                    className="btn"
-                    onClick={onReleaseAll}
-                  >
+                  </GlassButton>
+                  <GlassButton variant="tertiary" onClick={onReleaseAll}>
                     Release Stuck Keys
-                  </button>
+                  </GlassButton>
                 </div>
               </div>
-            </section>
+            </GlassSurface>
 
-            <section className="card">
+            <GlassSurface as="section" material="regular" padding="standard" radius="standard">
               <div className="card-header">
                 <div>
-                  <h2 className="card-title">Video Quality</h2>
-                  <p className="card-desc">Defaults tuned for smooth 4 GB RAM playback</p>
+                  <h2 className="card-title">Stream Quality</h2>
+                  <p className="card-desc">Choose a preset or customize encoder limits</p>
                 </div>
+                <StatusIndicator mono label={currentPreset.toUpperCase()} />
               </div>
 
               <div className="field-stack">
                 <div className="field-group">
-                  <label className="field-label" htmlFor="play-device-select">
-                    Phone
-                  </label>
-                  <select
-                    id="play-device-select"
-                    className="input"
-                    disabled={isActive || devices.length === 0}
-                    value={activeDevice?.serial ?? ""}
-                    onChange={(e) => onSelectSerial(e.target.value)}
-                  >
-                    {devices.length === 0 ? (
-                      <option value="">No phones found</option>
-                    ) : (
-                      devices.map((d) => (
-                        <option key={d.serial} value={d.serial}>
-                          {d.model ?? "Android Phone"} ({d.state === "device" ? "Ready" : d.state})
-                        </option>
-                      ))
-                    )}
-                  </select>
+                  <span className="field-label">Quick Streaming Mode</span>
+                  <SegmentedControl
+                    ariaLabel="Streaming quality mode"
+                    value={currentPreset === "custom" ? "balanced" : currentPreset}
+                    disabled={isActive}
+                    options={[
+                      { value: "smooth", label: "Smooth" },
+                      { value: "balanced", label: "Balanced" },
+                      { value: "high", label: "High" },
+                    ]}
+                    onChange={(preset) =>
+                      onChangeConfig({
+                        ...config,
+                        ...QUALITY_PRESETS[preset],
+                      })
+                    }
+                  />
                 </div>
 
-                <div className="field-group">
-                  <label className="field-label" htmlFor="play-res-select">
-                    Resolution
-                  </label>
-                  <select
-                    id="play-res-select"
-                    className="input"
+                <GlassSelect
+                  id="play-device-select"
+                  label="Phone"
+                  disabled={isActive || devices.length === 0}
+                  value={activeDevice?.serial ?? ""}
+                  onChange={(e) => onSelectSerial(e.target.value)}
+                >
+                  {devices.length === 0 ? (
+                    <option value="">No phones found</option>
+                  ) : (
+                    devices.map((d) => (
+                      <option key={d.serial} value={d.serial}>
+                        {d.model ?? "Android Phone"} ({d.state === "device" ? "Ready" : d.state})
+                      </option>
+                    ))
+                  )}
+                </GlassSelect>
+
+                <GlassSelect
+                  id="play-res-select"
+                  label="Resolution"
+                  disabled={isActive}
+                  value={config.maxSize}
+                  onChange={(e) =>
+                    onChangeConfig({ ...config, maxSize: Number(e.target.value) })
+                  }
+                >
+                  <option value={720}>720p (Smooth / Low RAM)</option>
+                  <option value={1080}>1080px</option>
+                  <option value={1280}>1280px (Balanced Default)</option>
+                  <option value={1600}>1600px</option>
+                  <option value={1920}>1920px (Sharp HD)</option>
+                  <option value={0}>Native Phone Resolution</option>
+                </GlassSelect>
+
+                <div className="grid-2" style={{ gap: 10 }}>
+                  <GlassSelect
+                    id="play-fps-select"
+                    label="Target FPS"
                     disabled={isActive}
-                    value={config.maxSize}
+                    value={config.maxFps}
                     onChange={(e) =>
-                      onChangeConfig({ ...config, maxSize: Number(e.target.value) })
+                      onChangeConfig({ ...config, maxFps: Number(e.target.value) })
                     }
                   >
-                    <option value={720}>720p (Battery &amp; Low RAM)</option>
-                    <option value={1080}>1080px</option>
-                    <option value={1280}>1280px (Recommended Default)</option>
-                    <option value={1600}>1600px</option>
-                    <option value={1920}>1920px (Sharp HD)</option>
-                    <option value={0}>Native Phone Resolution</option>
-                  </select>
-                </div>
+                    <option value={24}>24 FPS</option>
+                    <option value={30}>30 FPS</option>
+                    <option value={45}>45 FPS</option>
+                    <option value={60}>60 FPS</option>
+                  </GlassSelect>
 
-                <div className="grid-2" style={{ gap: 8 }}>
-                  <div className="field-group">
-                    <label className="field-label" htmlFor="play-fps-select">
-                      Frame Rate
-                    </label>
-                    <select
-                      id="play-fps-select"
-                      className="input"
-                      disabled={isActive}
-                      value={config.maxFps}
-                      onChange={(e) =>
-                        onChangeConfig({ ...config, maxFps: Number(e.target.value) })
-                      }
-                    >
-                      <option value={24}>24 FPS</option>
-                      <option value={30}>30 FPS</option>
-                      <option value={45}>45 FPS</option>
-                      <option value={60}>60 FPS</option>
-                    </select>
-                  </div>
-
-                  <div className="field-group">
-                    <label className="field-label" htmlFor="play-bitrate-select">
-                      Bitrate
-                    </label>
-                    <select
-                      id="play-bitrate-select"
-                      className="input"
-                      disabled={isActive}
-                      value={config.videoBitRate}
-                      onChange={(e) =>
-                        onChangeConfig({ ...config, videoBitRate: e.target.value })
-                      }
-                    >
-                      <option value="2M">2 Mbps</option>
-                      <option value="4M">4 Mbps</option>
-                      <option value="8M">8 Mbps</option>
-                      <option value="12M">12 Mbps</option>
-                    </select>
-                  </div>
+                  <GlassSelect
+                    id="play-bitrate-select"
+                    label="Bitrate"
+                    disabled={isActive}
+                    value={config.videoBitRate}
+                    onChange={(e) =>
+                      onChangeConfig({ ...config, videoBitRate: e.target.value })
+                    }
+                  >
+                    <option value="2M">2 Mbps</option>
+                    <option value="4M">4 Mbps</option>
+                    <option value="8M">8 Mbps</option>
+                    <option value="12M">12 Mbps</option>
+                  </GlassSelect>
                 </div>
               </div>
-            </section>
+            </GlassSurface>
           </aside>
         )}
       </div>

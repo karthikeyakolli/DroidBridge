@@ -18,6 +18,13 @@ import type {
   WirelessStateInfo,
 } from "@droidbridge/shared-types";
 import { isWirelessSerial } from "./HomeView";
+import {
+  GlassButton,
+  GlassDialog,
+  GlassInput,
+  GlassSurface,
+  StatusIndicator,
+} from "./ui";
 
 interface DevicesViewProps {
   env: AdbEnvironmentStatus | null;
@@ -72,6 +79,7 @@ export function DevicesView({
     wireless.activePort ? String(wireless.activePort) : "",
   );
   const [showLegacyWifi, setShowLegacyWifi] = useState(false);
+  const [forgetTarget, setForgetTarget] = useState<KnownDevicePreference | null>(null);
 
   const usbDevices = devices.filter(
     (d) => !isWirelessSerial(d.serial) && d.state === "device",
@@ -79,22 +87,23 @@ export function DevicesView({
 
   return (
     <>
-      <header className="page-header">
-        <div>
-          <h1 className="page-title">Devices</h1>
-          <p className="page-subtitle">
-            Manage USB and Wi-Fi Android phones and pair new wireless devices.
-          </p>
-        </div>
-        <div className="toolbar">
-          <button type="button" className="btn" disabled={busy} onClick={onRefresh}>
-            <RefreshCw size={14} />
-            <span>Scan for Phones</span>
-          </button>
-        </div>
-      </header>
+      <div className="page-action-bar">
+        <StatusIndicator
+          tone={devices.length > 0 ? "ok" : "idle"}
+          showDot
+          label={`${devices.length} phone${devices.length === 1 ? "" : "s"} found`}
+        />
+        <GlassButton
+          variant="secondary"
+          disabled={busy}
+          icon={<RefreshCw size={15} />}
+          onClick={onRefresh}
+        >
+          Scan for Phones
+        </GlassButton>
+      </div>
 
-      <section className="card">
+      <GlassSurface as="section" material="regular" padding="standard" radius="standard">
         <div className="card-header">
           <div>
             <h2 className="card-title">Connected &amp; Nearby Phones</h2>
@@ -102,16 +111,16 @@ export function DevicesView({
               Select a phone and click Connect — companion installation runs automatically when needed.
             </p>
           </div>
-          <span className="badge">{devices.length} found</span>
+          <StatusIndicator mono label={`${devices.length} found`} />
         </div>
 
         {devices.length === 0 ? (
           <div className="empty-state">
-            <Smartphone size={22} style={{ marginBottom: 8, opacity: 0.7 }} />
+            <Smartphone size={24} style={{ marginBottom: 8, opacity: 0.72 }} />
             <div style={{ fontWeight: 600, color: "var(--text-primary)" }}>
               No phones detected right now
             </div>
-            <div style={{ marginTop: 4, fontSize: 12 }}>
+            <div style={{ marginTop: 4, fontSize: 12.5 }}>
               Connect a phone over USB with debugging enabled, or pair wirelessly below.
             </div>
           </div>
@@ -127,27 +136,30 @@ export function DevicesView({
               return (
                 <div
                   key={device.serial}
-                  className={`device-card ${isSelected ? "selected" : ""}`}
+                  className={`device-card ${isConnected ? "connected" : ""} ${
+                    isSelected ? "selected" : ""
+                  }`}
                   onClick={() => onSelectSerial(device.serial)}
                 >
                   <div>
                     <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                       <strong>{device.model ?? "Android Phone"}</strong>
-                      <span className="badge">
-                        {isWifi ? <Wifi size={11} /> : <Usb size={11} />}
-                        {isWifi ? "Wi-Fi" : "USB"}
-                      </span>
+                      <StatusIndicator
+                        icon={isWifi ? <Wifi size={11} /> : <Usb size={11} />}
+                        label={isWifi ? "Wi-Fi" : "USB"}
+                      />
                       {isConnected ? (
-                        <span className="badge ok">Connected</span>
+                        <StatusIndicator tone="ok" label="Connected" />
                       ) : isAuthorized ? (
-                        <span className="badge ok">Ready</span>
+                        <StatusIndicator tone="ok" label="Ready" />
                       ) : device.state === "unauthorized" ? (
-                        <span className="badge warn">
-                          <ShieldAlert size={11} />
-                          Needs Phone Approval
-                        </span>
+                        <StatusIndicator
+                          tone="warn"
+                          icon={<ShieldAlert size={11} />}
+                          label="Needs Phone Approval"
+                        />
                       ) : (
-                        <span className="badge err">Offline</span>
+                        <StatusIndicator tone="err" label="Offline" />
                       )}
                     </div>
                     <div style={{ marginTop: 4, fontSize: 12, color: "var(--text-secondary)" }}>
@@ -164,48 +176,44 @@ export function DevicesView({
                   <div className="toolbar" onClick={(e) => e.stopPropagation()}>
                     {isAuthorized && (
                       <>
-                        <button
-                          type="button"
-                          className="btn"
+                        <GlassButton
+                          variant="secondary"
                           disabled={busy || !env?.bundledApkExists}
                           title="Install or update DroidBridge Mobile APK"
+                          icon={<Download size={14} />}
                           onClick={() => onInstallCompanion(device.serial)}
                         >
-                          <Download size={13} />
-                          <span>{device.companionInstalled ? "Update App" : "Install App"}</span>
-                        </button>
+                          {device.companionInstalled ? "Update App" : "Install App"}
+                        </GlassButton>
                         {device.companionInstalled && (
-                          <button
-                            type="button"
-                            className="btn"
+                          <GlassButton
+                            variant="secondary"
                             disabled={busy}
+                            icon={<Play size={14} />}
                             onClick={() => onLaunchCompanion(device.serial)}
                           >
-                            <Play size={13} />
-                            <span>Open App</span>
-                          </button>
+                            Open App
+                          </GlassButton>
                         )}
                       </>
                     )}
                     {isConnected ? (
-                      <button
-                        type="button"
-                        className="btn btn-danger"
+                      <GlassButton
+                        variant="danger"
                         disabled={busy}
+                        icon={<Unplug size={14} />}
                         onClick={onDisconnect}
                       >
-                        <Unplug size={13} />
-                        <span>Disconnect</span>
-                      </button>
+                        Disconnect
+                      </GlassButton>
                     ) : (
-                      <button
-                        type="button"
-                        className="btn btn-primary"
+                      <GlassButton
+                        variant="primary"
                         disabled={busy || !isAuthorized}
                         onClick={() => onBeginConnection(device.serial)}
                       >
-                        <span>Connect</span>
-                      </button>
+                        Connect
+                      </GlassButton>
                     )}
                   </div>
                 </div>
@@ -213,47 +221,48 @@ export function DevicesView({
             })}
           </div>
         )}
-      </section>
+      </GlassSurface>
 
       <div className="grid-2">
-        <section className="card">
+        <GlassSurface as="section" material="regular" padding="standard" radius="standard">
           <div className="card-header">
             <div>
               <h2 className="card-title">
-                <Wifi size={15} style={{ verticalAlign: "-2px", marginRight: 6 }} />
-                Pair Phone Over Wi-Fi (Android 11+)
+                <Wifi size={16} />
+                <span>Pair Phone Over Wi-Fi (Android 11+)</span>
               </h2>
               <p className="card-desc">
-                Keep your phone and PC on the same Wi-Fi, turn on Wireless debugging on Android, then scan or pair below.
+                Keep phone and PC on the same Wi-Fi, enable Wireless debugging on Android, then scan or pair below.
               </p>
             </div>
-            <button
-              type="button"
-              className="btn"
+            <GlassButton
+              variant="secondary"
               disabled={busy}
+              icon={<RefreshCw size={14} />}
               onClick={onDiscoverMdns}
             >
-              <RefreshCw size={13} />
-              <span>Scan Wi-Fi</span>
-            </button>
+              Scan Wi-Fi
+            </GlassButton>
           </div>
 
           {wireless.discoveredServices.length > 0 && (
-            <div className="device-list" style={{ marginBottom: 12 }}>
+            <div className="device-list" style={{ marginBottom: 14 }}>
               {wireless.discoveredServices.map((svc) => (
                 <div key={`${svc.instanceName}-${svc.address}`} className="device-card">
                   <div>
                     <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
                       <strong>{svc.instanceName}</strong>
-                      <span className={`badge ${svc.isPairingService ? "warn" : "ok"}`}>
-                        {svc.isPairingService ? "First-Time Pairing" : "Ready to Connect"}
-                      </span>
+                      <StatusIndicator
+                        tone={svc.isPairingService ? "warn" : "ok"}
+                        label={svc.isPairingService ? "First-Time Pairing" : "Ready to Connect"}
+                      />
                     </div>
-                    <div className="device-meta mono">{svc.address}</div>
+                    <div className="mono" style={{ fontSize: 12, color: "var(--text-secondary)", marginTop: 4 }}>
+                      {svc.address}
+                    </div>
                   </div>
-                  <button
-                    type="button"
-                    className="btn"
+                  <GlassButton
+                    variant="secondary"
                     onClick={() => {
                       if (svc.isPairingService) {
                         setPairHost(svc.host);
@@ -265,32 +274,32 @@ export function DevicesView({
                     }}
                   >
                     Use
-                  </button>
+                  </GlassButton>
                 </div>
               ))}
             </div>
           )}
 
           <div className="field-stack">
-            <div style={{ fontWeight: 600, fontSize: 12 }}>
+            <div style={{ fontWeight: 600, fontSize: 12.5 }}>
               Step 1 · First-time pairing (Developer options → Wireless debugging → Pair with pairing code)
             </div>
             <div className="grid-3">
-              <input
-                className="input mono"
+              <GlassInput
+                mono
                 placeholder="Phone Wi-Fi address"
                 value={pairHost}
                 onChange={(e) => setPairHost(e.target.value)}
               />
-              <input
-                className="input mono"
+              <GlassInput
+                mono
                 type="number"
                 placeholder="Pairing port"
                 value={pairPort}
                 onChange={(e) => setPairPort(e.target.value)}
               />
-              <input
-                className="input mono"
+              <GlassInput
+                mono
                 type="password"
                 maxLength={6}
                 placeholder="6-digit code"
@@ -299,9 +308,8 @@ export function DevicesView({
               />
             </div>
             <div>
-              <button
-                type="button"
-                className="btn"
+              <GlassButton
+                variant="secondary"
                 disabled={busy || !pairHost.trim() || !pairPort || pairCode.length !== 6}
                 onClick={() => {
                   onPairWireless(pairHost.trim(), Number(pairPort), pairCode);
@@ -309,28 +317,28 @@ export function DevicesView({
                 }}
               >
                 Pair This Phone
-              </button>
+              </GlassButton>
             </div>
 
             <div
               style={{
                 fontWeight: 600,
-                fontSize: 12,
-                paddingTop: 10,
-                borderTop: "1px solid var(--border-subtle)",
+                fontSize: 12.5,
+                paddingTop: 12,
+                borderTop: "1px solid var(--glass-regular-border)",
               }}
             >
               Step 2 · Connect wirelessly
             </div>
             <div className="grid-2">
-              <input
-                className="input mono"
+              <GlassInput
+                mono
                 placeholder="Phone Wi-Fi address"
                 value={connHost}
                 onChange={(e) => setConnHost(e.target.value)}
               />
-              <input
-                className="input mono"
+              <GlassInput
+                mono
                 type="number"
                 placeholder="Connection port"
                 value={connPort}
@@ -338,40 +346,37 @@ export function DevicesView({
               />
             </div>
             <div className="toolbar">
-              <button
-                type="button"
-                className="btn btn-primary"
+              <GlassButton
+                variant="primary"
                 disabled={busy || !connHost.trim() || !connPort}
                 onClick={() => onConnectWireless(connHost.trim(), Number(connPort))}
               >
                 Connect Over Wi-Fi
-              </button>
+              </GlassButton>
               {wireless.activeHost && (
-                <button
-                  type="button"
-                  className="btn"
+                <GlassButton
+                  variant="secondary"
                   disabled={busy}
                   onClick={() => onReconnectWireless()}
                 >
                   Reconnect
-                </button>
+                </GlassButton>
               )}
               {wireless.phase === "connected" && (
-                <button
-                  type="button"
-                  className="btn btn-danger"
+                <GlassButton
+                  variant="danger"
                   disabled={busy}
                   onClick={onDisconnectWireless}
                 >
                   Disconnect Wi-Fi
-                </button>
+                </GlassButton>
               )}
             </div>
           </div>
-        </section>
+        </GlassSurface>
 
         <div className="mirror-sidebar-panel">
-          <section className="card">
+          <GlassSurface as="section" material="regular" padding="standard" radius="standard">
             <div className="card-header">
               <div>
                 <h2 className="card-title">Previously Paired Phones</h2>
@@ -381,7 +386,7 @@ export function DevicesView({
               </div>
             </div>
             {knownDevices.length === 0 ? (
-              <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
+              <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
                 No saved phones yet.
               </div>
             ) : (
@@ -390,15 +395,14 @@ export function DevicesView({
                   <div key={kd.serial} className="device-card">
                     <div>
                       <div style={{ fontWeight: 600 }}>{kd.label}</div>
-                      <div style={{ fontSize: 11, color: "var(--text-muted)" }}>
+                      <div style={{ fontSize: 11.5, color: "var(--text-muted)" }}>
                         {kd.preferredTransport === "wifi-adb" ? "Wi-Fi Phone" : "USB Phone"}
                       </div>
                     </div>
                     <div className="toolbar">
                       {kd.lastHost && kd.lastPort && (
-                        <button
-                          type="button"
-                          className="btn"
+                        <GlassButton
+                          variant="secondary"
                           disabled={busy}
                           onClick={() => {
                             setConnHost(kd.lastHost ?? "");
@@ -407,24 +411,24 @@ export function DevicesView({
                           }}
                         >
                           Reconnect
-                        </button>
+                        </GlassButton>
                       )}
-                      <button
-                        type="button"
-                        className="btn btn-danger"
+                      <GlassButton
+                        variant="danger"
                         disabled={busy}
-                        onClick={() => onForgetKnownDevice(kd.serial)}
+                        aria-label={`Forget ${kd.label}`}
+                        onClick={() => setForgetTarget(kd)}
                       >
-                        <Trash2 size={12} />
-                      </button>
+                        <Trash2 size={13} />
+                      </GlassButton>
                     </div>
                   </div>
                 ))}
               </div>
             )}
-          </section>
+          </GlassSurface>
 
-          <section className="card">
+          <GlassSurface as="section" material="regular" padding="standard" radius="standard">
             <div className="card-header">
               <div>
                 <h2 className="card-title">Older Android (8–10) Wi-Fi Helper</h2>
@@ -432,29 +436,50 @@ export function DevicesView({
                   Optional setup if your phone is older than Android 11 (requires USB cable once).
                 </p>
               </div>
-              <button
-                type="button"
-                className="btn"
+              <GlassButton
+                variant="secondary"
                 onClick={() => setShowLegacyWifi((v) => !v)}
               >
                 {showLegacyWifi ? "Hide" : "Show"}
-              </button>
+              </GlassButton>
             </div>
             {showLegacyWifi && (
-              <button
-                type="button"
-                className="btn"
+              <GlassButton
+                variant="secondary"
                 disabled={busy || usbDevices.length === 0}
                 onClick={() => usbDevices[0] && onBootstrapLegacy(usbDevices[0].serial, 5555)}
               >
                 {usbDevices[0]
                   ? `Enable Wi-Fi Mode on ${usbDevices[0].model ?? "USB Phone"}`
                   : "Plug In USB Phone First"}
-              </button>
+              </GlassButton>
             )}
-          </section>
+          </GlassSurface>
         </div>
       </div>
+
+      <GlassDialog
+        open={Boolean(forgetTarget)}
+        title="Forget Saved Device?"
+        description={`Remove "${forgetTarget?.label ?? ""}" from your local saved devices list?`}
+        onClose={() => setForgetTarget(null)}
+        footer={
+          <>
+            <GlassButton variant="secondary" onClick={() => setForgetTarget(null)}>
+              Cancel
+            </GlassButton>
+            <GlassButton
+              variant="danger"
+              onClick={() => {
+                if (forgetTarget) onForgetKnownDevice(forgetTarget.serial);
+                setForgetTarget(null);
+              }}
+            >
+              Forget Device
+            </GlassButton>
+          </>
+        }
+      />
     </>
   );
 }

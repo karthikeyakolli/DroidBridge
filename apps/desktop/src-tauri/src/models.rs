@@ -92,6 +92,10 @@ impl Default for ConnectionSessionInfo {
     }
 }
 
+fn default_theme() -> String {
+    "dark".to_string()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct DesktopSettings {
@@ -103,6 +107,10 @@ pub struct DesktopSettings {
     pub companion_apk_path_override: Option<String>,
     #[serde(default)]
     pub scrcpy_path_override: Option<String>,
+    #[serde(default = "default_theme")]
+    pub theme: String,
+    #[serde(default)]
+    pub reduced_visual_effects: bool,
 }
 
 impl Default for DesktopSettings {
@@ -115,6 +123,8 @@ impl Default for DesktopSettings {
             refresh_interval_seconds: 4,
             companion_apk_path_override: None,
             scrcpy_path_override: None,
+            theme: default_theme(),
+            reduced_visual_effects: false,
         }
     }
 }

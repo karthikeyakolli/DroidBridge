@@ -24,6 +24,17 @@ import type {
   MirrorSessionInfo,
 } from "@droidbridge/shared-types";
 import { EmbeddedPhoneScreen } from "./EmbeddedPhoneScreen";
+import {
+  GlassButton,
+  GlassDialog,
+  GlassInput,
+  GlassSelect,
+  GlassSlider,
+  GlassSurface,
+  GlassSwitch,
+  SegmentedControl,
+  StatusIndicator,
+} from "./ui";
 
 interface ControlsViewProps {
   devices: AdbDevice[];
@@ -147,6 +158,8 @@ export function ControlsView({
   >(null);
   const [showNewProfile, setShowNewProfile] = useState(false);
   const [showRenameProfile, setShowRenameProfile] = useState(false);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [confirmResetOpen, setConfirmResetOpen] = useState(false);
   const [newName, setNewName] = useState("");
   const [newAppId, setNewAppId] = useState("");
   const [renameName, setRenameName] = useState("");
@@ -368,372 +381,236 @@ export function ControlsView({
 
   return (
     <>
-      <header className="page-header">
-        <div>
-          <h1 className="page-title">Game Controls Studio</h1>
-          <p className="page-subtitle">
-            Place key buttons, movement pads, and drag actions directly over your
-            phone screen. Profiles save automatically for each game.
-          </p>
-        </div>
+      <div className="page-action-bar">
         <div className="toolbar">
           {controlStatus.active ? (
             <>
-              <button
-                type="button"
-                className={`btn ${controlStatus.mode === "edit" ? "btn-primary" : ""}`}
+              <SegmentedControl
+                ariaLabel="Controls Studio mode"
                 disabled={busy}
-                onClick={() => onSetMode("edit")}
-              >
-                <span>Edit Layout</span>
-              </button>
-              <button
-                type="button"
-                className={`btn ${controlStatus.mode === "interact" ? "btn-primary" : ""}`}
+                value={controlStatus.mode}
+                options={[
+                  { value: "edit", label: "Edit Layout" },
+                  { value: "interact", label: "Interact" },
+                ]}
+                onChange={(mode) => onSetMode(mode)}
+              />
+              <GlassButton
+                variant="secondary"
                 disabled={busy}
+                icon={<MousePointerClick size={14} />}
                 onClick={() => onSetMode("interact")}
               >
-                <MousePointerClick size={14} />
-                <span>Test Live Controls</span>
-              </button>
-              <button
-                type="button"
-                className="btn btn-danger"
-                disabled={busy}
-                onClick={onStopControlSession}
-              >
-                <span>Pause Controls</span>
-              </button>
+                Test Live Controls
+              </GlassButton>
+              <GlassButton variant="danger" disabled={busy} onClick={onStopControlSession}>
+                Pause Controls
+              </GlassButton>
             </>
           ) : (
-            <button
-              type="button"
-              className="btn btn-primary"
+            <GlassButton
+              variant="primary"
               disabled={busy || !targetDevice}
+              icon={<Gamepad2 size={15} />}
               onClick={() => targetDevice && onStartControlSession(targetDevice.serial)}
             >
-              <Gamepad2 size={14} />
-              <span>
-                {targetDevice
-                  ? `Enable Controls (${targetDevice.model ?? targetDevice.serial})`
-                  : "No Phone Ready"}
-              </span>
-            </button>
+              {targetDevice
+                ? `Enable Controls (${targetDevice.model ?? targetDevice.serial})`
+                : "No Phone Ready"}
+            </GlassButton>
           )}
         </div>
-      </header>
+
+        <div className="toolbar">
+          <StatusIndicator
+            tone={mirror.phase === "streaming" ? "ok" : "idle"}
+            mono
+            label={
+              mirror.phase === "streaming"
+                ? `Live Screen ${mirror.streamWidth ?? "?"}×${mirror.streamHeight ?? "?"}`
+                : `${controlStatus.displayWidth ?? draft?.referenceWidth ?? 1080}×${controlStatus.displayHeight ?? draft?.referenceHeight ?? 2400}`
+            }
+          />
+        </div>
+      </div>
 
       {(errorMessage || controlStatus.lastError) && (
         <div className="alert err">
           <div>
             <div className="alert-title">Control Notice</div>
-            <div style={{ color: "var(--text-secondary)", fontSize: 12 }}>
-              {errorMessage ?? controlStatus.lastError}
-            </div>
+            <div className="alert-body">{errorMessage ?? controlStatus.lastError}</div>
           </div>
         </div>
       )}
 
-      <section className="card">
-        <div className="card-header" style={{ marginBottom: 10 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-            <select
-              aria-label="Select control profile"
-              className="input"
-              style={{ minWidth: 230 }}
-              disabled={busy || !isEditMode}
-              value={draft?.id ?? ""}
-              onChange={(e) => onSelectProfile(e.target.value)}
-            >
-              {profiles.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                  {p.targetAppId ? ` (${p.targetAppId})` : ""}
-                </option>
-              ))}
-            </select>
+      {/* Compact Profile & Action Toolbar */}
+      <GlassSurface as="section" material="regular" padding="compact" radius="standard">
+        <div className="toolbar" style={{ justifyContent: "space-between" }}>
+          <div className="toolbar">
+            <div style={{ minWidth: 230 }}>
+              <GlassSelect
+                aria-label="Select control profile"
+                disabled={busy || !isEditMode}
+                value={draft?.id ?? ""}
+                onChange={(e) => onSelectProfile(e.target.value)}
+              >
+                {profiles.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                    {p.targetAppId ? ` (${p.targetAppId})` : ""}
+                  </option>
+                ))}
+              </GlassSelect>
+            </div>
 
-            <button
-              type="button"
-              className="btn"
+            <GlassButton
+              variant="secondary"
               disabled={busy || !isEditMode}
+              icon={<Plus size={14} />}
               onClick={() => setShowNewProfile((v) => !v)}
             >
-              <Plus size={13} />
-              <span>New Profile</span>
-            </button>
+              New Profile
+            </GlassButton>
 
-            <button
-              type="button"
-              className="btn btn-primary"
+            <GlassButton
+              variant="primary"
               disabled={busy || !draft || !dirty}
+              icon={<Save size={14} />}
               onClick={() => draft && onSaveProfile(draft)}
             >
-              <Save size={13} />
-              <span>{dirty ? "Save Profile*" : "Saved"}</span>
-            </button>
+              {dirty ? "Save Profile*" : "Saved"}
+            </GlassButton>
+          </div>
 
-            <button
-              type="button"
-              className="btn"
+          <div className="toolbar">
+            <GlassButton
+              variant="secondary"
               disabled={busy || !draft || !isEditMode}
+              icon={<Pencil size={14} />}
               onClick={() => {
                 if (!draft) return;
                 setRenameName(draft.name);
                 setRenameAppId(draft.targetAppId ?? "");
-                setShowRenameProfile((v) => !v);
-                setShowNewProfile(false);
+                setShowRenameProfile(true);
               }}
             >
-              <Pencil size={13} />
-              <span>Rename</span>
-            </button>
+              Rename
+            </GlassButton>
 
-            <button
-              type="button"
-              className="btn"
+            <GlassButton
+              variant="secondary"
               disabled={busy || !draft || !isEditMode}
+              icon={<Copy size={14} />}
               onClick={() =>
                 draft && onDuplicateProfile(draft.id, `${draft.name} Copy`)
               }
             >
-              <Copy size={13} />
-              <span>Duplicate</span>
-            </button>
+              Duplicate
+            </GlassButton>
 
-            <button
-              type="button"
-              className="btn"
+            <GlassButton
+              variant="secondary"
               disabled={busy || !draft || !isEditMode}
+              icon={<Download size={14} />}
               onClick={() => {
                 if (draft) {
                   void onExportProfile(draft.id).then((json) => setExportText(json));
                 }
               }}
             >
-              <Download size={13} />
-              <span>Export</span>
-            </button>
+              Export
+            </GlassButton>
 
-            <button
-              type="button"
-              className="btn"
+            <GlassButton
+              variant="secondary"
               disabled={busy || !isEditMode}
-              onClick={() => setImportOpen((v) => !v)}
+              icon={<Upload size={14} />}
+              onClick={() => setImportOpen(true)}
             >
-              <Upload size={13} />
-              <span>Import</span>
-            </button>
+              Import
+            </GlassButton>
 
-            <button
-              type="button"
-              className="btn"
+            <GlassButton
+              variant="tertiary"
               disabled={busy || !isEditMode}
-              onClick={onRestoreDefaults}
+              icon={<RotateCcw size={14} />}
+              onClick={() => setConfirmResetOpen(true)}
             >
-              <RotateCcw size={13} />
-              <span>Reset Layout</span>
-            </button>
+              Reset Layout
+            </GlassButton>
 
-            <button
-              type="button"
-              className="btn btn-danger"
+            <GlassButton
+              variant="danger"
               disabled={busy || !draft || profiles.length <= 1 || !isEditMode}
-              onClick={() => draft && onDeleteProfile(draft.id)}
+              icon={<Trash2 size={14} />}
+              onClick={() => setConfirmDeleteOpen(true)}
             >
-              <Trash2 size={13} />
-              <span>Delete</span>
-            </button>
+              Delete
+            </GlassButton>
           </div>
         </div>
-
-        {showRenameProfile && draft && (
-          <div className="inline-form-row">
-            <input
-              className="input"
-              placeholder="Profile name"
-              value={renameName}
-              onChange={(e) => setRenameName(e.target.value)}
-            />
-            <input
-              className="input mono"
-              placeholder="Target game package (optional)"
-              value={renameAppId}
-              onChange={(e) => setRenameAppId(e.target.value)}
-            />
-            <button
-              type="button"
-              className="btn btn-primary"
-              disabled={!renameName.trim() || busy}
-              onClick={() => {
-                onRenameProfile(
-                  draft.id,
-                  renameName.trim(),
-                  renameAppId.trim() || null,
-                );
-                setShowRenameProfile(false);
-              }}
-            >
-              Save Name
-            </button>
-          </div>
-        )}
-
-        {showNewProfile && (
-          <div className="inline-form-row">
-            <input
-              className="input"
-              placeholder="Profile name (e.g. Media / Browser)"
-              value={newName}
-              onChange={(e) => setNewName(e.target.value)}
-            />
-            <input
-              className="input mono"
-              placeholder="Target Android package (optional)"
-              value={newAppId}
-              onChange={(e) => setNewAppId(e.target.value)}
-            />
-            <button
-              type="button"
-              className="btn btn-primary"
-              disabled={!newName.trim()}
-              onClick={() => {
-                onCreateProfile(
-                  newName.trim(),
-                  newAppId.trim() || null,
-                  controlStatus.displayWidth ?? 1080,
-                  controlStatus.displayHeight ?? 2400,
-                );
-                setNewName("");
-                setNewAppId("");
-                setShowNewProfile(false);
-              }}
-            >
-              Create
-            </button>
-          </div>
-        )}
-
-        {importOpen && (
-          <div style={{ marginTop: 10, display: "flex", flexDirection: "column", gap: 8 }}>
-            <textarea
-              className="input mono"
-              style={{ height: 96, padding: 8 }}
-              placeholder="Paste exported DroidBridge control profile JSON..."
-              value={importText}
-              onChange={(e) => setImportText(e.target.value)}
-            />
-            <div style={{ display: "flex", gap: 8 }}>
-              <button
-                type="button"
-                className="btn btn-primary"
-                disabled={!importText.trim()}
-                onClick={() => {
-                  onImportProfile(importText);
-                  setImportText("");
-                  setImportOpen(false);
-                }}
-              >
-                Import JSON
-              </button>
-              <button type="button" className="btn" onClick={() => setImportOpen(false)}>
-                Cancel
-              </button>
-            </div>
-          </div>
-        )}
-
-        {exportText && (
-          <div style={{ marginTop: 10, display: "flex", flexDirection: "column", gap: 8 }}>
-            <textarea
-              className="input mono"
-              style={{ height: 96, padding: 8 }}
-              readOnly
-              value={exportText}
-            />
-            <div>
-              <button type="button" className="btn" onClick={() => setExportText(null)}>
-                Close Export
-              </button>
-            </div>
-          </div>
-        )}
-      </section>
+      </GlassSurface>
 
       <div className="controls-layout">
-        <section className="card">
+        <GlassSurface as="section" material="regular" padding="standard" radius="panel">
           <div className="card-header">
             <div>
               <h2 className="card-title">
                 {isEditMode
-                  ? "Normalized Control Layout Editor"
-                  : "Interaction Mode (Live Capture Active)"}
+                  ? "Visual Touch Mapping Canvas"
+                  : "Interact Preview (Live Input Active)"}
               </h2>
               <p className="card-desc">
                 {isEditMode
-                  ? "Drag markers to reposition, drag bottom-right corner to resize, or click a marker to edit."
-                  : "Focus this pad or the DroidBridge Mirror window to send real-time mapped inputs to Android."}
+                  ? "Drag markers to move, drag the corner handle to resize, or click any control to edit."
+                  : "Focus the preview or Play screen to dispatch keyboard & mouse bindings."}
               </p>
             </div>
-            <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-              <button type="button" className="btn" onClick={onToggleOverlays}>
-                {showOverlays ? <Eye size={13} /> : <EyeOff size={13} />}
-                <span>{showOverlays ? "Hide Key Badges" : "Show Key Badges"}</span>
-              </button>
-              <label
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 6,
-                  fontSize: 12,
-                  color: "var(--text-secondary)",
-                }}
+
+            <div className="toolbar">
+              <GlassButton
+                variant="secondary"
+                icon={showOverlays ? <Eye size={14} /> : <EyeOff size={14} />}
+                onClick={onToggleOverlays}
               >
-                <span>Opacity</span>
-                <input
-                  type="range"
+                {showOverlays ? "Hide Key Badges" : "Show Key Badges"}
+              </GlassButton>
+              <div style={{ width: 150 }}>
+                <GlassSlider
+                  label="Opacity"
+                  valueDisplay={`${Math.round(overlayOpacity * 100)}%`}
                   min={0.15}
                   max={1}
                   step={0.05}
                   value={overlayOpacity}
-                  onChange={(e) => onChangeOverlayOpacity(Number(e.target.value))}
-                  style={{ width: 78 }}
+                  onChange={onChangeOverlayOpacity}
                 />
-              </label>
-              <span className={`badge ${mirror.phase === "streaming" ? "ok" : ""}`}>
-                {mirror.phase === "streaming"
-                  ? `Live Screen ${mirror.streamWidth ?? "?"}×${mirror.streamHeight ?? "?"}`
-                  : `${controlStatus.displayWidth ?? draft?.referenceWidth ?? 1080}×${controlStatus.displayHeight ?? draft?.referenceHeight ?? 2400}`}
-              </span>
+              </div>
             </div>
           </div>
 
           {isEditMode && (
-            <div className="toolbar" style={{ marginBottom: 12, flexWrap: "wrap" }}>
-              <button type="button" className="btn" onClick={() => addBinding("tap")}>
+            <div className="toolbar" style={{ marginBottom: 14 }}>
+              <GlassButton variant="secondary" onClick={() => addBinding("tap")}>
                 + Tap Button
-              </button>
-              <button type="button" className="btn" onClick={() => addBinding("hold")}>
+              </GlassButton>
+              <GlassButton variant="secondary" onClick={() => addBinding("hold")}>
                 + Hold Button
-              </button>
-              <button
-                type="button"
-                className="btn"
-                onClick={() => addBinding("directional")}
-              >
+              </GlassButton>
+              <GlassButton variant="secondary" onClick={() => addBinding("directional")}>
                 + Movement D-Pad
-              </button>
-              <button type="button" className="btn" onClick={() => addBinding("drag")}>
+              </GlassButton>
+              <GlassButton variant="secondary" onClick={() => addBinding("drag")}>
                 + Swipe / Drag
-              </button>
-              <button type="button" className="btn" onClick={() => addBinding("key")}>
+              </GlassButton>
+              <GlassButton variant="secondary" onClick={() => addBinding("key")}>
                 + Android Key
-              </button>
+              </GlassButton>
             </div>
           )}
 
           {mirror.phase === "streaming" && mirror.wsPort ? (
-            <div className="play-stage" style={{ minHeight: 520, height: 560 }}>
+            <div className="play-stage" style={{ minHeight: 520, height: 560, display: "flex" }}>
               <EmbeddedPhoneScreen
                 mirror={mirror}
                 controlStatus={controlStatus}
@@ -768,114 +645,116 @@ export function ControlsView({
                   if (!isEditMode && controlStatus.active) onReleaseAll();
                 }}
               >
-              {(draft?.bindings ?? []).map((b) => {
-                const isSelected = b.id === selectedBindingId;
-                const isTriggered =
-                  controlStatus.activeKeys.includes(b.trigger.code) ||
-                  (b.directionKeys &&
-                    [
-                      b.directionKeys.up,
-                      b.directionKeys.down,
-                      b.directionKeys.left,
-                      b.directionKeys.right,
-                    ].some((k) => controlStatus.activeKeys.includes(k)));
+                {(draft?.bindings ?? []).map((b) => {
+                  const isSelected = b.id === selectedBindingId;
+                  const isTriggered =
+                    controlStatus.activeKeys.includes(b.trigger.code) ||
+                    (b.directionKeys &&
+                      [
+                        b.directionKeys.up,
+                        b.directionKeys.down,
+                        b.directionKeys.left,
+                        b.directionKeys.right,
+                      ].some((k) => controlStatus.activeKeys.includes(k)));
 
-                return (
-                  <div key={b.id}>
-                    {b.actionType === "drag" &&
-                      b.secondaryX !== null &&
-                      b.secondaryY !== null && (
-                        <div
-                          className={`control-marker secondary ${isSelected ? "selected" : ""}`}
-                          style={{
-                            left: `${b.secondaryX * 100}%`,
-                            top: `${b.secondaryY * 100}%`,
-                            width: "7%",
-                            height: "5%",
-                          }}
-                          onMouseDown={(e) => {
-                            e.stopPropagation();
-                            setSelectedBindingId(b.id);
-                            if (isEditMode) {
+                  return (
+                    <div key={b.id}>
+                      {b.actionType === "drag" &&
+                        b.secondaryX !== null &&
+                        b.secondaryY !== null && (
+                          <div
+                            className={`control-marker secondary ${isSelected ? "selected" : ""}`}
+                            style={{
+                              left: `${b.secondaryX * 100}%`,
+                              top: `${b.secondaryY * 100}%`,
+                              width: "7%",
+                              height: "5%",
+                            }}
+                            onMouseDown={(e) => {
+                              e.stopPropagation();
+                              setSelectedBindingId(b.id);
+                              if (isEditMode) {
+                                setDragOp({
+                                  kind: "move_secondary",
+                                  bindingId: b.id,
+                                  startX: e.clientX,
+                                  startY: e.clientY,
+                                  origX: b.secondaryX ?? b.x,
+                                  origY: b.secondaryY ?? b.y,
+                                });
+                              }
+                            }}
+                          >
+                            <span className="mono" style={{ fontSize: 10, color: "#fff" }}>
+                              End
+                            </span>
+                          </div>
+                        )}
+
+                      <div
+                        className={`control-marker ${b.actionType} ${
+                          isSelected ? "selected" : ""
+                        } ${!b.enabled ? "disabled" : ""} ${
+                          isTriggered ? "active-press" : ""
+                        }`}
+                        style={{
+                          left: `${b.x * 100}%`,
+                          top: `${b.y * 100}%`,
+                          width: `${b.width * 100}%`,
+                          height: `${b.height * 100}%`,
+                          opacity: showOverlays ? overlayOpacity : 0.25,
+                        }}
+                        onMouseDown={(e) => {
+                          if (!isEditMode) return;
+                          e.stopPropagation();
+                          setSelectedBindingId(b.id);
+                          setDragOp({
+                            kind: "move",
+                            bindingId: b.id,
+                            startX: e.clientX,
+                            startY: e.clientY,
+                            origX: b.x,
+                            origY: b.y,
+                          });
+                        }}
+                      >
+                        <div className="marker-title">{b.label}</div>
+                        <div className="marker-key mono">
+                          {b.actionType === "directional" && b.directionKeys
+                            ? `${b.directionKeys.up.replace("Key", "")}/${b.directionKeys.left.replace("Key", "")}/${b.directionKeys.down.replace("Key", "")}/${b.directionKeys.right.replace("Key", "")}`
+                            : b.trigger.code.replace("Key", "")}
+                        </div>
+
+                        {isEditMode && (
+                          <div
+                            className="marker-resize"
+                            title="Resize marker"
+                            onMouseDown={(e) => {
+                              e.stopPropagation();
+                              setSelectedBindingId(b.id);
                               setDragOp({
-                                kind: "move_secondary",
+                                kind: "resize",
                                 bindingId: b.id,
                                 startX: e.clientX,
                                 startY: e.clientY,
-                                origX: b.secondaryX ?? b.x,
-                                origY: b.secondaryY ?? b.y,
+                                origW: b.width,
+                                origH: b.height,
                               });
-                            }
-                          }}
-                        >
-                          <span className="mono" style={{ fontSize: 10 }}>
-                            End
-                          </span>
-                        </div>
-                      )}
-
-                    <div
-                      className={`control-marker ${b.actionType} ${
-                        isSelected ? "selected" : ""
-                      } ${!b.enabled ? "disabled" : ""} ${
-                        isTriggered ? "active-press" : ""
-                      }`}
-                      style={{
-                        left: `${b.x * 100}%`,
-                        top: `${b.y * 100}%`,
-                        width: `${b.width * 100}%`,
-                        height: `${b.height * 100}%`,
-                      }}
-                      onMouseDown={(e) => {
-                        if (!isEditMode) return;
-                        e.stopPropagation();
-                        setSelectedBindingId(b.id);
-                        setDragOp({
-                          kind: "move",
-                          bindingId: b.id,
-                          startX: e.clientX,
-                          startY: e.clientY,
-                          origX: b.x,
-                          origY: b.y,
-                        });
-                      }}
-                    >
-                      <div className="marker-title">{b.label}</div>
-                      <div className="marker-key mono">
-                        {b.actionType === "directional" && b.directionKeys
-                          ? `${b.directionKeys.up.replace("Key", "")}/${b.directionKeys.left.replace("Key", "")}/${b.directionKeys.down.replace("Key", "")}/${b.directionKeys.right.replace("Key", "")}`
-                          : b.trigger.code.replace("Key", "")}
+                            }}
+                          />
+                        )}
                       </div>
-
-                      {isEditMode && (
-                        <div
-                          className="marker-resize"
-                          title="Resize marker"
-                          onMouseDown={(e) => {
-                            e.stopPropagation();
-                            setSelectedBindingId(b.id);
-                            setDragOp({
-                              kind: "resize",
-                              bindingId: b.id,
-                              startX: e.clientX,
-                              startY: e.clientY,
-                              origW: b.width,
-                              origH: b.height,
-                            });
-                          }}
-                        />
-                      )}
                     </div>
-                  </div>
-                );
-              })}
+                  );
+                })}
+              </div>
             </div>
-          </div>
           )}
-        </section>
+        </GlassSurface>
 
+        {/* Floating Property Inspector */}
         <aside className="mirror-sidebar-panel">
-          <section className="card">
+          <GlassSurface as="section" material="floating" padding="standard" radius="standard">
             <div className="card-header">
               <div>
                 <h2 className="card-title">Binding Inspector</h2>
@@ -886,71 +765,61 @@ export function ControlsView({
                 </p>
               </div>
               {selectedBinding && isEditMode && (
-                <button
-                  type="button"
-                  className="btn btn-danger"
+                <GlassButton
+                  variant="danger"
                   onClick={removeSelectedBinding}
+                  aria-label="Delete selected binding"
                 >
-                  <Trash2 size={12} />
-                </button>
+                  <Trash2 size={14} />
+                </GlassButton>
               )}
             </div>
 
             {selectedBinding ? (
               <div className="field-stack">
-                <div className="field-group">
-                  <label className="field-label" htmlFor="bind-label">
-                    Label
-                  </label>
-                  <input
-                    id="bind-label"
-                    className="input"
-                    disabled={!isEditMode}
-                    value={selectedBinding.label}
-                    onChange={(e) =>
-                      updateSelectedBinding((b) => ({ ...b, label: e.target.value }))
-                    }
-                  />
-                </div>
+                <GlassInput
+                  id="bind-label"
+                  label="Label"
+                  disabled={!isEditMode}
+                  value={selectedBinding.label}
+                  onChange={(e) =>
+                    updateSelectedBinding((b) => ({ ...b, label: e.target.value }))
+                  }
+                />
 
-                <label className="checkbox-row">
-                  <input
-                    type="checkbox"
-                    disabled={!isEditMode}
-                    checked={selectedBinding.enabled}
-                    onChange={(e) =>
-                      updateSelectedBinding((b) => ({
-                        ...b,
-                        enabled: e.target.checked,
-                      }))
-                    }
-                  />
-                  <span>Mapping enabled</span>
-                </label>
+                <GlassSwitch
+                  id="bind-enabled-switch"
+                  label="Mapping enabled"
+                  disabled={!isEditMode}
+                  checked={selectedBinding.enabled}
+                  onChange={(checked) =>
+                    updateSelectedBinding((b) => ({ ...b, enabled: checked }))
+                  }
+                />
 
                 {selectedBinding.actionType === "directional" ? (
                   <div className="grid-2" style={{ gap: 8 }}>
                     {(["up", "down", "left", "right"] as const).map((dir) => (
-                      <button
+                      <GlassButton
                         key={dir}
-                        type="button"
-                        className="btn mono"
+                        variant="secondary"
+                        className="mono"
                         disabled={!isEditMode}
                         onClick={() => setCapturingField(dir)}
                       >
                         {capturingField === dir
                           ? "Press key..."
                           : `${dir.toUpperCase()}: ${selectedBinding.directionKeys?.[dir] ?? ""}`}
-                      </button>
+                      </GlassButton>
                     ))}
                   </div>
                 ) : (
                   <div className="field-group">
                     <span className="field-label">Input Trigger</span>
-                    <div style={{ display: "flex", gap: 6 }}>
-                      <button
-                        type="button"
-                        className="btn mono"
+                    <div style={{ display: "flex", gap: 8 }}>
+                      <GlassButton
+                        variant="secondary"
+                        className="mono"
                         style={{ flex: 1 }}
                         disabled={!isEditMode}
                         onClick={() => setCapturingField("trigger")}
@@ -958,70 +827,67 @@ export function ControlsView({
                         {capturingField === "trigger"
                           ? "Press any key..."
                           : selectedBinding.trigger.code}
-                      </button>
-                      <select
-                        className="input"
-                        disabled={!isEditMode}
-                        value={
-                          selectedBinding.trigger.kind === "mouse"
-                            ? selectedBinding.trigger.code
-                            : ""
-                        }
-                        onChange={(e) => {
-                          if (!e.target.value) return;
-                          updateSelectedBinding((b) => ({
-                            ...b,
-                            trigger: { kind: "mouse", code: e.target.value },
-                          }));
-                        }}
-                      >
-                        <option value="">Mouse...</option>
-                        <option value="MouseLeft">MouseLeft</option>
-                        <option value="MouseRight">MouseRight</option>
-                        <option value="MouseMiddle">MouseMiddle</option>
-                        <option value="MouseBack">MouseBack</option>
-                        <option value="MouseForward">MouseForward</option>
-                      </select>
+                      </GlassButton>
+                      <div style={{ width: 126 }}>
+                        <GlassSelect
+                          aria-label="Select mouse trigger"
+                          disabled={!isEditMode}
+                          value={
+                            selectedBinding.trigger.kind === "mouse"
+                              ? selectedBinding.trigger.code
+                              : ""
+                          }
+                          onChange={(e) => {
+                            if (!e.target.value) return;
+                            updateSelectedBinding((b) => ({
+                              ...b,
+                              trigger: { kind: "mouse", code: e.target.value },
+                            }));
+                          }}
+                        >
+                          <option value="">Mouse...</option>
+                          <option value="MouseLeft">MouseLeft</option>
+                          <option value="MouseRight">MouseRight</option>
+                          <option value="MouseMiddle">MouseMiddle</option>
+                          <option value="MouseBack">MouseBack</option>
+                          <option value="MouseForward">MouseForward</option>
+                        </GlassSelect>
+                      </div>
                     </div>
                   </div>
                 )}
 
                 {selectedBinding.actionType === "key" && (
-                  <div className="field-group">
-                    <label className="field-label" htmlFor="android-keycode">
-                      Android KeyEvent Code
-                    </label>
-                    <select
-                      id="android-keycode"
-                      className="input"
-                      disabled={!isEditMode}
-                      value={selectedBinding.androidKeycode ?? 4}
-                      onChange={(e) =>
-                        updateSelectedBinding((b) => ({
-                          ...b,
-                          androidKeycode: Number(e.target.value),
-                        }))
-                      }
-                    >
-                      {ANDROID_KEYCODES.map((k) => (
-                        <option key={k.code} value={k.code}>
-                          {k.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                  <GlassSelect
+                    id="android-keycode"
+                    label="Android KeyEvent Code"
+                    disabled={!isEditMode}
+                    value={selectedBinding.androidKeycode ?? 4}
+                    onChange={(e) =>
+                      updateSelectedBinding((b) => ({
+                        ...b,
+                        androidKeycode: Number(e.target.value),
+                      }))
+                    }
+                  >
+                    {ANDROID_KEYCODES.map((k) => (
+                      <option key={k.code} value={k.code}>
+                        {k.label}
+                      </option>
+                    ))}
+                  </GlassSelect>
                 )}
 
                 <div className="kv-grid">
                   <div className="kv-item">
                     <div className="kv-label">Norm X / Y</div>
-                    <div className="kv-value mono">
+                    <div className="kv-value mono tabular">
                       {selectedBinding.x.toFixed(2)}, {selectedBinding.y.toFixed(2)}
                     </div>
                   </div>
                   <div className="kv-item">
                     <div className="kv-label">Size W × H</div>
-                    <div className="kv-value mono">
+                    <div className="kv-value mono tabular">
                       {selectedBinding.width.toFixed(2)} × {selectedBinding.height.toFixed(2)}
                     </div>
                   </div>
@@ -1032,20 +898,20 @@ export function ControlsView({
                 Click any marker on the phone layout to inspect or edit its binding.
               </div>
             )}
-          </section>
+          </GlassSurface>
 
-          <section className="card">
+          <GlassSurface as="section" material="regular" padding="standard" radius="standard">
             <div className="card-header">
               <div>
-                <h2 className="card-title">Delivery Architecture</h2>
-                <p className="card-desc">Pinned scrcpy v5.0.1 control channel</p>
+                <h2 className="card-title">Control Channel</h2>
+                <p className="card-desc">Pinned scrcpy v5.0.1 low-latency delivery</p>
               </div>
-              <span className="badge ok">Zero ADB-per-event</span>
+              <StatusIndicator tone="ok" label="Multi-touch Ready" />
             </div>
             <div className="kv-grid">
               <div className="kv-item">
                 <div className="kv-label">Multi-touch Cap</div>
-                <div className="kv-value mono">
+                <div className="kv-value mono tabular">
                   {controlStatus.maxSimultaneousPointers} pointers
                 </div>
               </div>
@@ -1058,9 +924,192 @@ export function ControlsView({
                 </div>
               </div>
             </div>
-          </section>
+          </GlassSurface>
         </aside>
       </div>
+
+      {/* Modal Dialogs for Profile Creation, Rename, Import, Export & Destructive Confirmations */}
+      <GlassDialog
+        open={showNewProfile}
+        title="Create Control Profile"
+        description="Save dedicated key mappings and bind them to an optional Android app package."
+        onClose={() => setShowNewProfile(false)}
+        footer={
+          <>
+            <GlassButton variant="secondary" onClick={() => setShowNewProfile(false)}>
+              Cancel
+            </GlassButton>
+            <GlassButton
+              variant="primary"
+              disabled={!newName.trim()}
+              onClick={() => {
+                onCreateProfile(
+                  newName.trim(),
+                  newAppId.trim() || null,
+                  controlStatus.displayWidth ?? 1080,
+                  controlStatus.displayHeight ?? 2400,
+                );
+                setNewName("");
+                setNewAppId("");
+                setShowNewProfile(false);
+              }}
+            >
+              Create Profile
+            </GlassButton>
+          </>
+        }
+      >
+        <GlassInput
+          label="Profile name"
+          placeholder="e.g. Shooter / Racing"
+          value={newName}
+          onChange={(e) => setNewName(e.target.value)}
+        />
+        <GlassInput
+          label="Target Android package (optional)"
+          mono
+          placeholder="com.example.game"
+          value={newAppId}
+          onChange={(e) => setNewAppId(e.target.value)}
+        />
+      </GlassDialog>
+
+      <GlassDialog
+        open={showRenameProfile && Boolean(draft)}
+        title="Rename Control Profile"
+        description="Update profile name or target Android package identifier."
+        onClose={() => setShowRenameProfile(false)}
+        footer={
+          <>
+            <GlassButton variant="secondary" onClick={() => setShowRenameProfile(false)}>
+              Cancel
+            </GlassButton>
+            <GlassButton
+              variant="primary"
+              disabled={!renameName.trim() || busy || !draft}
+              onClick={() => {
+                if (!draft) return;
+                onRenameProfile(draft.id, renameName.trim(), renameAppId.trim() || null);
+                setShowRenameProfile(false);
+              }}
+            >
+              Save Name
+            </GlassButton>
+          </>
+        }
+      >
+        <GlassInput
+          label="Profile name"
+          placeholder="Profile name"
+          value={renameName}
+          onChange={(e) => setRenameName(e.target.value)}
+        />
+        <GlassInput
+          label="Target game package (optional)"
+          mono
+          placeholder="com.example.game"
+          value={renameAppId}
+          onChange={(e) => setRenameAppId(e.target.value)}
+        />
+      </GlassDialog>
+
+      <GlassDialog
+        open={importOpen}
+        title="Import Control Profile JSON"
+        description="Paste exported DroidBridge control profile JSON to add it to your local library."
+        onClose={() => setImportOpen(false)}
+        footer={
+          <>
+            <GlassButton variant="secondary" onClick={() => setImportOpen(false)}>
+              Cancel
+            </GlassButton>
+            <GlassButton
+              variant="primary"
+              disabled={!importText.trim()}
+              onClick={() => {
+                onImportProfile(importText);
+                setImportText("");
+                setImportOpen(false);
+              }}
+            >
+              Import JSON
+            </GlassButton>
+          </>
+        }
+      >
+        <textarea
+          className="input mono"
+          style={{ height: 140, padding: 10 }}
+          placeholder="Paste exported DroidBridge control profile JSON..."
+          value={importText}
+          onChange={(e) => setImportText(e.target.value)}
+        />
+      </GlassDialog>
+
+      <GlassDialog
+        open={Boolean(exportText)}
+        title="Export Control Profile"
+        description="Copy the profile JSON below to share or back up your key mappings."
+        onClose={() => setExportText(null)}
+        footer={
+          <GlassButton variant="primary" onClick={() => setExportText(null)}>
+            Close Export
+          </GlassButton>
+        }
+      >
+        <textarea
+          className="input mono"
+          style={{ height: 160, padding: 10 }}
+          readOnly
+          value={exportText ?? ""}
+        />
+      </GlassDialog>
+
+      <GlassDialog
+        open={confirmResetOpen}
+        title="Reset Default Control Layout?"
+        description="This restores the default Generic Navigation & Touch profile layout."
+        onClose={() => setConfirmResetOpen(false)}
+        footer={
+          <>
+            <GlassButton variant="secondary" onClick={() => setConfirmResetOpen(false)}>
+              Cancel
+            </GlassButton>
+            <GlassButton
+              variant="danger"
+              onClick={() => {
+                onRestoreDefaults();
+                setConfirmResetOpen(false);
+              }}
+            >
+              Reset Layout
+            </GlassButton>
+          </>
+        }
+      />
+
+      <GlassDialog
+        open={confirmDeleteOpen && Boolean(draft)}
+        title="Delete Control Profile?"
+        description={`Delete "${draft?.name ?? ""}" permanently? This cannot be undone.`}
+        onClose={() => setConfirmDeleteOpen(false)}
+        footer={
+          <>
+            <GlassButton variant="secondary" onClick={() => setConfirmDeleteOpen(false)}>
+              Cancel
+            </GlassButton>
+            <GlassButton
+              variant="danger"
+              onClick={() => {
+                if (draft) onDeleteProfile(draft.id);
+                setConfirmDeleteOpen(false);
+              }}
+            >
+              Delete Profile
+            </GlassButton>
+          </>
+        }
+      />
     </>
   );
 }
