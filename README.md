@@ -1,14 +1,14 @@
 # DroidBridge V1
 
-DroidBridge is a free, lightweight Windows 10/11 desktop utility paired with a native Android companion application (**DroidBridge Mobile**) for establishing trusted USB and Wireless ADB device links, low-latency screen mirroring, and configurable keyboard/mouse-to-touch input controls.
+DroidBridge is a free, lightweight Windows 10/11 desktop utility paired with **DroidBridge Mobile** (native Kotlin + Jetpack Compose Android companion) for seamless USB and Wi-Fi phone connection, an **embedded in-app Android screen viewer**, and **BlueStacks/MSI App Player-style keyboard & mouse touch controls**.
 
 ## Capabilities
 
-- **Device Link (USB & Wireless ADB)**: Authoritative `adb.exe` (`37.0.1-15733141`) discovery, one-click companion installation & launch, ephemeral 6-digit pairing authentication, and real-time device telemetry over a local loopback NDJSON v1.0 protocol (`127.0.0.1:38271`).
-- **Screen Mirroring**: Real-time USB and Wi-Fi screen streaming powered by bundled official `Genymobile/scrcpy v5.0.1` with conservative hardware-friendly defaults (`1280px`, `30 FPS`, `4M`).
-- **Input & Control System**: Configurable keyboard and mouse bindings (tap, hold, drag, directional keys, Android keycodes), normalized visual layout editor, JSON export/import, and persistent `scrcpy-server v5.0.1` touch/key injection.
-- **Wireless Connectivity**: Android 11+ native Wireless Debugging (`adb mdns`, `adb pair`, `adb connect`, manual IP/port fallback), optional Android 8.0–10 legacy USB bootstrap (`adb tcpip`), wireless drop & revoked-authorization recovery, and SQLite-persisted device preferences.
-- **Standalone Packaging & Recovery**: Windows x64 MSI and NSIS installers bundling `scrcpy v5.0.1`, `adb.exe`, third-party notices (`LICENSE.txt`), and the signed release `droidbridge-mobile.apk`, backed by versioned SQLite WAL storage with automatic corruption backup and recovery.
+- **Guided Phone Link Connection (USB & Wi-Fi)**: Authoritative `adb.exe` (`37.0.1-15733141`) discovery with automatic companion APK deployment, automatic companion launch (`--ez auto_start true`), remembered-device Wi-Fi auto-reconnect, ephemeral 6-digit pairing authentication, and real-time device telemetry (`127.0.0.1:38271`).
+- **Embedded In-Window Play Screen**: Real-time Android screen rendering directly inside DroidBridge Desktop's **Play** view via `scrcpy-server v5.0.1` (`adb reverse`) -> in-process Rust FFmpeg (`avcodec-63.dll` / `avutil-61.dll`) YUV420p decode -> loopback WebSocket -> WebGL2 hardware-accelerated canvas (with Easy **Smooth** / **Balanced** / **High** presets and **Fullscreen**).
+- **Game Controls Studio**: Interactive drag-and-drop touch-control overlays directly over the live phone screen (tap, hold, WASD/D-pad, swipe/drag, Android keycodes, direct canvas touch injection), profile create/rename/duplicate/export/import/reset, and overlay opacity/visibility controls.
+- **Wireless Connectivity**: Android 11+ native Wireless Debugging (`adb mdns`, `adb pair`, `adb connect`, manual IP/port fallback), optional Android 8.0–10 legacy USB bootstrap (`adb tcpip`), wireless drop recovery, and SQLite-persisted device preferences.
+- **Standalone Packaging & Diagnostics**: Windows x64 MSI and NSIS installers bundling `scrcpy-server v5.0.1`, FFmpeg runtime DLLs, `adb.exe`, third-party notices (`LICENSE.txt`), and the signed release `droidbridge-mobile.apk`, plus a hidden-by-default **Advanced Diagnostics** view and SQLite WAL corruption recovery.
 
 ## Android Version Compatibility
 
@@ -33,10 +33,10 @@ Download the latest release packages from [Releases](https://github.com/karthike
 ### 2. Android Companion Installation & First Connection
 1. On your phone, open **Settings -> About phone**, tap **Build number** 7 times, then enable **Developer options -> USB debugging**.
 2. Connect the phone to your PC via a data-capable USB cable and accept **Allow USB debugging?**.
-3. Open **DroidBridge Desktop -> Devices**:
-   - Click **Install Companion** to push the bundled signed APK automatically, or manually install **`DroidBridge-Mobile.apk`** from the release assets (if upgrading from an older debug APK, run `adb uninstall com.droidbridge.mobile` first).
-4. Open **DroidBridge Mobile** on your phone and tap **Start Companion Session** to generate a 6-digit temporary pairing code.
-5. Click **Connect** in DroidBridge Desktop, enter the 6-digit code, and switch to **Mirror** or **Controls** (or pair over **Wi-Fi** on Android 11+ via **Devices -> Wireless Debugging**).
+3. Open **DroidBridge Desktop -> Home** and click **Connect Phone**:
+   - DroidBridge automatically installs the bundled signed **DroidBridge Mobile** APK if missing (if upgrading from an older debug APK, run `adb uninstall com.droidbridge.mobile` first), launches the companion automatically, and starts pairing.
+   - Or manually install **`DroidBridge-Mobile.apk`** from the release assets and enter the 6-digit code shown on your phone.
+4. Click **Play Now** to stream your phone screen directly inside DroidBridge Desktop, and customize keys inside **Game Controls** (or pair over Wi-Fi in **Devices -> Pair Phone over Wi-Fi**).
 
 ## Build & Run Commands
 

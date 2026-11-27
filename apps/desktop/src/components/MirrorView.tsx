@@ -1,28 +1,42 @@
+import { useRef, useState } from "react";
 import {
   AlertTriangle,
-  ExternalLink,
+  Eye,
+  EyeOff,
+  Gamepad2,
   Maximize2,
   Minimize2,
-  MonitorPlay,
+  PanelRightClose,
+  PanelRightOpen,
   Play,
   RefreshCw,
+  RotateCw,
   Square,
 } from "lucide-react";
 import type {
   AdbDevice,
-  ConnectionSessionInfo,
+  ControlBinding,
+  ControlMode,
+  ControlProfile,
+  ControlSessionStatus,
+  InputTriggerKind,
   MirrorConfig,
   MirrorEnvironmentStatus,
   MirrorSessionInfo,
 } from "@droidbridge/shared-types";
+import { EmbeddedPhoneScreen, type RenderTelemetry } from "./EmbeddedPhoneScreen";
 
 interface MirrorViewProps {
   devices: AdbDevice[];
   selectedSerial: string | null;
-  session: ConnectionSessionInfo;
   mirrorEnv: MirrorEnvironmentStatus | null;
   mirror: MirrorSessionInfo;
   config: MirrorConfig;
+  profiles: ControlProfile[];
+  activeProfile: ControlProfile | null;
+  controlStatus: ControlSessionStatus;
+  showOverlays: boolean;
+  overlayOpacity: number;
   busy: boolean;
   errorMessage: string | null;
   onSelectSerial: (serial: string) => void;
@@ -31,16 +45,57 @@ interface MirrorViewProps {
   onStartMirroring: (serial: string) => void;
   onStopMirroring: () => void;
   onToggleFullscreen: () => void;
-  onFocusMirrorWindow: () => void;
+  onToggleOverlays: () => void;
+  onChangeOverlayOpacity: (val: number) => void;
+  onSelectProfile: (id: string) => void;
+  onStartControlSession: (serial: string) => void;
+  onSetControlMode: (mode: ControlMode) => void;
+  onGoToControls: () => void;
+  onGoToDiagnostics: () => void;
+  onDispatchInput: (kind: InputTriggerKind, code: string, pressed: boolean) => void;
+  onDirectTouch: (normX: number, normY: number, action: "down" | "move" | "up") => void;
+  onReleaseAll: () => void;
+  onSaveProfile: (profile: ControlProfile) => void;
+  onRenderTelemetry: (metrics: RenderTelemetry) => void;
+}
+
+function humanMirrorStatus(mirror: MirrorSessionInfo, renderedFrames: number): {
+  label: string;
+  tone: "ok" | "warn" | "err" | "";
+} {
+  switch (mirror.phase) {
+    case "discovering":
+      return { label: "Discovering Phone", tone: "warn" };
+    case "connecting":
+      return { label: "Connecting", tone: "warn" };
+    case "starting":
+      return { label: "Starting Screen", tone: "warn" };
+    case "receiving_video":
+      return { label: "Receiving Video", tone: "warn" };
+    case "streaming":
+      return renderedFrames > 0
+        ? { label: "Streaming Live", tone: "ok" }
+        : { label: "Receiving Video", tone: "warn" };
+    case "reconnecting":
+      return { label: "Reconnecting", tone: "warn" };
+    case "error":
+      return { label: "Streaming Failed", tone: "err" };
+    default:
+      return { label: "Disconnected", tone: "" };
+  }
 }
 
 export function MirrorView({
   devices,
   selectedSerial,
-  session,
   mirrorEnv,
   mirror,
   config,
+  profiles,
+  activeProfile,
+  controlStatus,
+  showOverlays,
+  overlayOpacity,
   busy,
   errorMessage,
   onSelectSerial,
@@ -49,8 +104,28 @@ export function MirrorView({
   onStartMirroring,
   onStopMirroring,
   onToggleFullscreen,
-  onFocusMirrorWindow,
+  onToggleOverlays,
+  onChangeOverlayOpacity,
+  onSelectProfile,
+  onStartControlSession,
+  onSetControlMode,
+  onGoToControls,
+  onGoToDiagnostics,
+  onDispatchInput,
+  onDirectTouch,
+  onReleaseAll,
+  onSaveProfile,
+  onRenderTelemetry,
 }: MirrorViewProps) {
+  const [showSidebar, setShowSidebar] = useState(true);
+  const [renderedFrames, setRenderedFrames] = useState(0);
+  const [renderError, setRenderError] = useState<string | null>(null);
+  const [editOnPlay, setEditOnPlay] = useState(false);
+  const [selectedBindingId, setSelectedBindingId] = useState<string | null>(
+    activeProfile?.bindings[0]?.id ?? null,
+  );
+  const stageCardRef = useRef<HTMLDivElement | null>(null);
+
   const authorizedDevices = devices.filter((d) => d.state === "device");
   const activeDevice =
     devices.find((d) => d.serial === (mirror.deviceSerial ?? selectedSerial)) ??
@@ -58,67 +133,110 @@ export function MirrorView({
     devices[0] ??
     null;
 
-  const isStreaming =
-    mirror.phase === "streaming" || mirror.phase === "starting";
+  const isActive =
+    mirror.phase === "discovering" ||
+    mirror.phase === "connecting" ||
+    mirror.phase === "starting" ||
+    mirror.phase === "receiving_video" ||
+    mirror.phase === "streaming" ||
+    mirror.phase === "reconnecting";
+
   const canStart =
     !busy &&
-    !isStreaming &&
+    !isActive &&
     Boolean(mirrorEnv?.available) &&
     activeDevice !== null &&
     activeDevice.state === "device";
 
-  const activeOrientation =
-    mirror.orientation !== "unknown"
-      ? mirror.orientation
-      : session.deviceStatus?.orientation ?? "unknown";
+  const statusBadge = humanMirrorStatus(mirror, renderedFrames);
 
-  const displayError = errorMessage ?? mirror.lastError;
+  const handleFullscreen = () => {
+    const el = stageCardRef.current;
+    if (el) {
+      if (!document.fullscreenElement) {
+        void el.requestFullscreen?.().catch(() => {});
+      } else {
+        void document.exitFullscreen?.().catch(() => {});
+      }
+    }
+    onToggleFullscreen();
+  };
+
+  const handleUpdateBinding = (id: string, patch: Partial<ControlBinding>) => {
+    if (!activeProfile) return;
+    onSaveProfile({
+      ...activeProfile,
+      bindings: activeProfile.bindings.map((b) => (b.id === id ? { ...b, ...patch } : b)),
+    });
+  };
+
+  const diagnosticBanner =
+    errorMessage ??
+    mirror.lastError ??
+    renderError ??
+    (mirror.diagnosticReason === "all_black_frames"
+      ? "Phone screen frames look dark or protected. Unlock your phone or check app screen-capture restrictions."
+      : null);
 
   return (
     <>
       <header className="page-header">
         <div>
-          <h1 className="page-title">Play / Mirror</h1>
+          <h1 className="page-title">Play</h1>
           <p className="page-subtitle">
-            Real-time Android screen mirroring powered by bundled scrcpy{" "}
-            {mirrorEnv?.scrcpyVersion ? `(${mirrorEnv.scrcpyVersion})` : ""}.
+            Live embedded Android screen with keyboard, mouse, and touch controls.
           </p>
         </div>
-        <div className="toolbar">
+        <div className="toolbar" style={{ flexWrap: "wrap" }}>
+          <span className={`badge ${statusBadge.tone}`}>{statusBadge.label}</span>
+          <span className="badge mono">
+            <RotateCw size={11} />
+            {mirror.orientation === "landscape" ? "Landscape" : "Portrait"}
+          </span>
+
           <button type="button" className="btn" disabled={busy} onClick={onRefresh}>
             <RefreshCw size={14} />
-            <span>Refresh</span>
           </button>
-          {isStreaming ? (
-            <>
-              <button
-                type="button"
-                className="btn"
-                disabled={busy || !mirror.windowFound}
-                onClick={onFocusMirrorWindow}
-              >
-                <ExternalLink size={14} />
-                <span>Focus Viewer</span>
-              </button>
-              <button
-                type="button"
-                className="btn"
-                disabled={busy || !mirror.windowFound}
-                onClick={onToggleFullscreen}
-              >
-                {mirror.fullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
-                <span>{mirror.fullscreen ? "Exit Fullscreen" : "Fullscreen"}</span>
-              </button>
-              <button
-                type="button"
-                className="btn btn-danger"
-                disabled={busy}
-                onClick={onStopMirroring}
-              >
-                <Square size={14} />
-                <span>Stop Mirroring</span>
-              </button>
-            </>
+
+          <button type="button" className="btn" onClick={onToggleOverlays}>
+            {showOverlays ? <Eye size={14} /> : <EyeOff size={14} />}
+            <span>{showOverlays ? "Overlays On" : "Overlays Hidden"}</span>
+          </button>
+
+          <button type="button" className="btn" onClick={onGoToControls}>
+            <Gamepad2 size={14} />
+            <span>Edit Controls</span>
+          </button>
+
+          <button
+            type="button"
+            className="btn"
+            disabled={!isActive}
+            onClick={handleFullscreen}
+          >
+            {document.fullscreenElement ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+            <span>Fullscreen</span>
+          </button>
+
+          <button
+            type="button"
+            className="btn"
+            onClick={() => setShowSidebar((v) => !v)}
+          >
+            {showSidebar ? <PanelRightClose size={14} /> : <PanelRightOpen size={14} />}
+            <span>{showSidebar ? "Hide Panel" : "Show Panel"}</span>
+          </button>
+
+          {isActive ? (
+            <button
+              type="button"
+              className="btn btn-danger"
+              disabled={busy}
+              onClick={onStopMirroring}
+            >
+              <Square size={14} />
+              <span>Stop</span>
+            </button>
           ) : (
             <button
               type="button"
@@ -127,289 +245,260 @@ export function MirrorView({
               onClick={() => activeDevice && onStartMirroring(activeDevice.serial)}
             >
               <Play size={14} />
-              <span>Start Mirroring</span>
+              <span>Start Play</span>
             </button>
           )}
         </div>
       </header>
 
-      {mirrorEnv && !mirrorEnv.available && (
+      {diagnosticBanner && (
         <div className="alert err">
           <div>
             <div className="alert-title">
-              <AlertTriangle
-                size={14}
-                style={{ verticalAlign: "-2px", marginRight: 6 }}
-              />
-              Mirroring engine unavailable
+              <AlertTriangle size={14} style={{ verticalAlign: "-2px", marginRight: 6 }} />
+              Screen Stream Notice
             </div>
             <div style={{ color: "var(--text-secondary)", fontSize: 12 }}>
-              {mirrorEnv.error ?? "Bundled scrcpy runtime could not be verified."}
+              {diagnosticBanner}
             </div>
           </div>
+          <button type="button" className="btn" onClick={onGoToDiagnostics}>
+            Diagnostics
+          </button>
         </div>
       )}
 
-      {displayError && (
-        <div className="alert err">
-          <div>
-            <div className="alert-title">Mirroring Notice</div>
-            <div style={{ color: "var(--text-secondary)", fontSize: 12 }}>
-              {displayError}
-            </div>
-          </div>
-        </div>
-      )}
-
-      <div className="mirror-layout">
-        <section className="card mirror-stage">
-          <div className="card-header">
-            <div>
-              <h2 className="card-title">
-                <MonitorPlay
-                  size={15}
-                  style={{ verticalAlign: "-2px", marginRight: 6 }}
-                />
-                Android Screen Viewport
-              </h2>
-              <p className="card-desc">
-                Managed native SDL3/FFmpeg viewer window (zero frame-copy overhead for
-                4 GB RAM Windows systems).
-              </p>
-            </div>
+      <div className={`play-workspace ${!showSidebar ? "sidebar-hidden" : ""}`}>
+        <section ref={stageCardRef} className="card play-stage-card">
+          <div className="play-topbar">
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <span
-                className={`badge ${
-                  mirror.phase === "streaming"
-                    ? "ok"
-                    : mirror.phase === "starting"
-                      ? "warn"
-                      : mirror.phase === "error"
-                        ? "err"
-                        : ""
-                }`}
-              >
-                {mirror.phase === "streaming"
-                  ? "Streaming Live"
-                  : mirror.phase === "starting"
-                    ? "Starting Engine"
-                    : mirror.phase === "error"
-                      ? "Stopped (Error)"
-                      : "Viewer Idle"}
-              </span>
-              <span className="badge mono">
-                Orientation: {activeOrientation}
-              </span>
+              <strong>{activeDevice?.model ?? "No Phone Selected"}</strong>
+              {mirror.streamWidth && mirror.streamHeight && (
+                <span className="badge mono">
+                  {mirror.streamWidth}×{mirror.streamHeight}
+                </span>
+              )}
+              {controlStatus.active && (
+                <span className={`badge ${controlStatus.mode === "interact" ? "ok" : "warn"}`}>
+                  {controlStatus.mode === "interact" ? "Keyboard & Mouse Active" : "Edit Mode"}
+                </span>
+              )}
+            </div>
+            <div className="toolbar">
+              {controlStatus.active && (
+                <button
+                  type="button"
+                  className={`btn ${controlStatus.mode === "interact" ? "btn-primary" : ""}`}
+                  onClick={() => {
+                    const nextMode = controlStatus.mode === "interact" ? "edit" : "interact";
+                    setEditOnPlay(nextMode === "edit");
+                    onSetControlMode(nextMode);
+                  }}
+                >
+                  {controlStatus.mode === "interact" ? "Controls: Play" : "Controls: Edit"}
+                </button>
+              )}
+              {!controlStatus.active && isActive && activeDevice?.state === "device" && (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={busy}
+                  onClick={() => onStartControlSession(activeDevice.serial)}
+                >
+                  Enable Touch &amp; Key Input
+                </button>
+              )}
             </div>
           </div>
 
-          <div className="mirror-viewport-box">
-            {isStreaming ? (
-              <div className="mirror-live-summary">
-                <div className="mirror-live-title">
-                  {mirror.windowFound
-                    ? "Live Screen Stream Active in Managed Viewer Window"
-                    : "Negotiating Video Stream with Android Device..."}
-                </div>
-                <p className="mirror-live-sub">
-                  Device <span className="mono">{mirror.deviceSerial}</span> is
-                  streaming directly in the native{" "}
-                  <span className="mono">
-                    DroidBridge Mirror — {mirror.deviceSerial}
-                  </span>{" "}
-                  window. Rotate your phone to switch dynamically between portrait and
-                  landscape.
-                </p>
-                <div className="kv-grid" style={{ width: "100%", maxWidth: 620 }}>
-                  <div className="kv-item">
-                    <div className="kv-label">Live Stream Texture</div>
-                    <div className="kv-value mono">
-                      {mirror.streamWidth && mirror.streamHeight
-                        ? `${mirror.streamWidth} × ${mirror.streamHeight}`
-                        : "Waiting for frame"}
-                    </div>
-                  </div>
-                  <div className="kv-item">
-                    <div className="kv-label">Orientation</div>
-                    <div className="kv-value">{activeOrientation}</div>
-                  </div>
-                  <div className="kv-item">
-                    <div className="kv-label">Profile</div>
-                    <div className="kv-value mono">
-                      {mirror.config.maxSize === 0
-                        ? "Native"
-                        : `${mirror.config.maxSize}px`}{" "}
-                      · {mirror.config.maxFps} FPS · {mirror.config.videoBitRate}
-                    </div>
-                  </div>
-                  <div className="kv-item">
-                    <div className="kv-label">Process PID</div>
-                    <div className="kv-value mono">{mirror.pid ?? "—"}</div>
-                  </div>
-                </div>
-              </div>
-            ) : activeDevice === null ? (
-              <div className="mirror-live-summary">
-                <div className="mirror-live-title">No Android Device Connected</div>
-                <p className="mirror-live-sub">
-                  Connect an Android device via USB with USB Debugging enabled, then
-                  click <strong>Refresh</strong>.
-                </p>
-              </div>
-            ) : activeDevice.state !== "device" ? (
-              <div className="mirror-live-summary">
-                <div className="mirror-live-title">
-                  Device {activeDevice.serial} is {activeDevice.state}
-                </div>
-                <p className="mirror-live-sub">
-                  {activeDevice.state === "unauthorized"
-                    ? "Unlock your phone and accept the \"Allow USB debugging?\" prompt before mirroring."
-                    : "Reconnect the USB cable and verify USB Debugging is enabled."}
-                </p>
-              </div>
-            ) : (
-              <div className="mirror-live-summary">
-                <div className="mirror-live-title">
-                  Ready to Mirror {activeDevice.model ?? activeDevice.serial}
-                </div>
-                <p className="mirror-live-sub">
-                  Default conservative profile (1280px max, 30 FPS, 4 Mbps) is selected
-                  for smooth performance on 4 GB RAM PCs. Click{" "}
-                  <strong>Start Mirroring</strong> to launch the managed viewer.
-                </p>
-              </div>
-            )}
-          </div>
+          <EmbeddedPhoneScreen
+            mirror={mirror}
+            controlStatus={controlStatus}
+            activeProfile={activeProfile}
+            showOverlays={showOverlays}
+            overlayOpacity={overlayOpacity}
+            allowEditOnStream={editOnPlay && controlStatus.mode === "edit"}
+            selectedBindingId={selectedBindingId}
+            onSelectBinding={setSelectedBindingId}
+            onUpdateBinding={handleUpdateBinding}
+            onDispatchInput={onDispatchInput}
+            onDirectTouch={onDirectTouch}
+            onReleaseAll={onReleaseAll}
+            onStartMirror={
+              canStart && activeDevice
+                ? () => onStartMirroring(activeDevice.serial)
+                : undefined
+            }
+            onRenderTelemetry={(m) => {
+              setRenderedFrames(m.renderedFrames);
+              setRenderError(m.renderError);
+              onRenderTelemetry(m);
+            }}
+          />
         </section>
 
-        <aside className="mirror-sidebar-panel">
-          <section className="card">
-            <div className="card-header">
-              <div>
-                <h2 className="card-title">Stream Profile</h2>
-                <p className="card-desc">Applied when starting mirroring</p>
+        {showSidebar && (
+          <aside className="mirror-sidebar-panel">
+            <section className="card">
+              <div className="card-header">
+                <div>
+                  <h2 className="card-title">Controls &amp; Overlays</h2>
+                  <p className="card-desc">Click phone screen to aim/tap or press keys</p>
+                </div>
               </div>
-            </div>
-
-            <div className="field-stack">
-              <div className="field-group">
-                <label className="field-label" htmlFor="mirror-device-select">
-                  Target USB Device
-                </label>
-                <select
-                  id="mirror-device-select"
-                  className="input"
-                  disabled={isStreaming || devices.length === 0}
-                  value={activeDevice?.serial ?? ""}
-                  onChange={(e) => onSelectSerial(e.target.value)}
-                >
-                  {devices.length === 0 ? (
-                    <option value="">No USB devices</option>
-                  ) : (
-                    devices.map((d) => (
-                      <option key={d.serial} value={d.serial}>
-                        {(d.model ?? d.serial) + ` (${d.state})`}
+              <div className="field-stack">
+                <div className="field-group">
+                  <label className="field-label" htmlFor="play-profile-select">
+                    Control Profile
+                  </label>
+                  <select
+                    id="play-profile-select"
+                    className="input"
+                    value={activeProfile?.id ?? ""}
+                    onChange={(e) => onSelectProfile(e.target.value)}
+                  >
+                    {profiles.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
                       </option>
-                    ))
-                  )}
-                </select>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="field-group">
+                  <label className="field-label" htmlFor="play-overlay-opacity">
+                    Key Overlay Transparency ({Math.round(overlayOpacity * 100)}%)
+                  </label>
+                  <input
+                    id="play-overlay-opacity"
+                    type="range"
+                    min={0.2}
+                    max={1}
+                    step={0.05}
+                    value={overlayOpacity}
+                    onChange={(e) => onChangeOverlayOpacity(Number(e.target.value))}
+                  />
+                </div>
+
+                <div style={{ display: "flex", gap: 8 }}>
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{ flex: 1 }}
+                    onClick={onGoToControls}
+                  >
+                    Customize Keys
+                  </button>
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={onReleaseAll}
+                  >
+                    Release Stuck Keys
+                  </button>
+                </div>
+              </div>
+            </section>
+
+            <section className="card">
+              <div className="card-header">
+                <div>
+                  <h2 className="card-title">Video Quality</h2>
+                  <p className="card-desc">Defaults tuned for smooth 4 GB RAM playback</p>
+                </div>
               </div>
 
-              <div className="field-group">
-                <label className="field-label" htmlFor="mirror-res-select">
-                  Max Resolution (Long Edge)
-                </label>
-                <select
-                  id="mirror-res-select"
-                  className="input"
-                  disabled={isStreaming}
-                  value={config.maxSize}
-                  onChange={(e) =>
-                    onChangeConfig({ ...config, maxSize: Number(e.target.value) })
-                  }
-                >
-                  <option value={720}>720p (Low RAM / Battery Saver)</option>
-                  <option value={1080}>1080px</option>
-                  <option value={1280}>1280px (Default · 4 GB RAM Safe)</option>
-                  <option value={1600}>1600px</option>
-                  <option value={1920}>1920px (High Quality)</option>
-                  <option value={0}>Native Device Resolution</option>
-                </select>
-              </div>
+              <div className="field-stack">
+                <div className="field-group">
+                  <label className="field-label" htmlFor="play-device-select">
+                    Phone
+                  </label>
+                  <select
+                    id="play-device-select"
+                    className="input"
+                    disabled={isActive || devices.length === 0}
+                    value={activeDevice?.serial ?? ""}
+                    onChange={(e) => onSelectSerial(e.target.value)}
+                  >
+                    {devices.length === 0 ? (
+                      <option value="">No phones found</option>
+                    ) : (
+                      devices.map((d) => (
+                        <option key={d.serial} value={d.serial}>
+                          {d.model ?? "Android Phone"} ({d.state === "device" ? "Ready" : d.state})
+                        </option>
+                      ))
+                    )}
+                  </select>
+                </div>
 
-              <div className="field-group">
-                <label className="field-label" htmlFor="mirror-fps-select">
-                  Target Frame Rate (FPS)
-                </label>
-                <select
-                  id="mirror-fps-select"
-                  className="input"
-                  disabled={isStreaming}
-                  value={config.maxFps}
-                  onChange={(e) =>
-                    onChangeConfig({ ...config, maxFps: Number(e.target.value) })
-                  }
-                >
-                  <option value={24}>24 FPS</option>
-                  <option value={30}>30 FPS (Default · Conservative)</option>
-                  <option value={45}>45 FPS</option>
-                  <option value={60}>60 FPS (Higher CPU/GPU)</option>
-                </select>
-              </div>
+                <div className="field-group">
+                  <label className="field-label" htmlFor="play-res-select">
+                    Resolution
+                  </label>
+                  <select
+                    id="play-res-select"
+                    className="input"
+                    disabled={isActive}
+                    value={config.maxSize}
+                    onChange={(e) =>
+                      onChangeConfig({ ...config, maxSize: Number(e.target.value) })
+                    }
+                  >
+                    <option value={720}>720p (Battery &amp; Low RAM)</option>
+                    <option value={1080}>1080px</option>
+                    <option value={1280}>1280px (Recommended Default)</option>
+                    <option value={1600}>1600px</option>
+                    <option value={1920}>1920px (Sharp HD)</option>
+                    <option value={0}>Native Phone Resolution</option>
+                  </select>
+                </div>
 
-              <div className="field-group">
-                <label className="field-label" htmlFor="mirror-bitrate-select">
-                  Video Bitrate
-                </label>
-                <select
-                  id="mirror-bitrate-select"
-                  className="input"
-                  disabled={isStreaming}
-                  value={config.videoBitRate}
-                  onChange={(e) =>
-                    onChangeConfig({ ...config, videoBitRate: e.target.value })
-                  }
-                >
-                  <option value="2M">2 Mbps (Low Bandwidth)</option>
-                  <option value="4M">4 Mbps (Default · Balanced)</option>
-                  <option value="8M">8 Mbps (Sharp)</option>
-                  <option value="12M">12 Mbps (High)</option>
-                </select>
-              </div>
+                <div className="grid-2" style={{ gap: 8 }}>
+                  <div className="field-group">
+                    <label className="field-label" htmlFor="play-fps-select">
+                      Frame Rate
+                    </label>
+                    <select
+                      id="play-fps-select"
+                      className="input"
+                      disabled={isActive}
+                      value={config.maxFps}
+                      onChange={(e) =>
+                        onChangeConfig({ ...config, maxFps: Number(e.target.value) })
+                      }
+                    >
+                      <option value={24}>24 FPS</option>
+                      <option value={30}>30 FPS</option>
+                      <option value={45}>45 FPS</option>
+                      <option value={60}>60 FPS</option>
+                    </select>
+                  </div>
 
-              <label className="checkbox-row" style={{ marginTop: 4 }}>
-                <input
-                  type="checkbox"
-                  disabled={isStreaming}
-                  checked={config.fullscreen}
-                  onChange={(e) =>
-                    onChangeConfig({ ...config, fullscreen: e.target.checked })
-                  }
-                />
-                <span>Launch directly in fullscreen</span>
-              </label>
-            </div>
-          </section>
-
-          <section className="card">
-            <div className="card-header">
-              <div>
-                <h2 className="card-title">Companion &amp; Engine Log</h2>
-                <p className="card-desc">
-                  Companion port 38271 runs independently of scrcpy
-                </p>
+                  <div className="field-group">
+                    <label className="field-label" htmlFor="play-bitrate-select">
+                      Bitrate
+                    </label>
+                    <select
+                      id="play-bitrate-select"
+                      className="input"
+                      disabled={isActive}
+                      value={config.videoBitRate}
+                      onChange={(e) =>
+                        onChangeConfig({ ...config, videoBitRate: e.target.value })
+                      }
+                    >
+                      <option value="2M">2 Mbps</option>
+                      <option value="4M">4 Mbps</option>
+                      <option value="8M">8 Mbps</option>
+                      <option value="12M">12 Mbps</option>
+                    </select>
+                  </div>
+                </div>
               </div>
-              <span className="badge">
-                {session.phase === "connected" ? "Companion Paired" : "Standalone USB"}
-              </span>
-            </div>
-            <div className="engine-log-box mono">
-              {mirror.recentLogs.length === 0
-                ? "No mirroring events yet."
-                : mirror.recentLogs.slice(-8).join("\n")}
-            </div>
-          </section>
-        </aside>
+            </section>
+          </aside>
+        )}
       </div>
     </>
   );

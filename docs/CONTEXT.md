@@ -1,10 +1,11 @@
-# DroidBridge Context (V1 Release)
+# DroidBridge Context (V1 + UX Revamp)
 
 ## Current Milestone
-**DroidBridge V1 — Phase 5: Optimization, Quality Assurance & Release** (complete across implementation, audit fixes, signed Android APK release build, Windows MSI/NSIS packaging, automated regression tests, and live emulator validation).
+**DroidBridge — Connectivity, Streaming & Gaming UX Revamp** (implemented on top of V1 Phases 1–5): replaced the blank separate `scrcpy` window with an in-process Rust FFmpeg (`avcodec-63.dll`/`avutil-61.dll`) -> RFC 6455 loopback WebSocket -> WebGL2 YUV420p `<canvas>` embedded **Play** screen, added automated guided USB/Wi-Fi companion connect (`smart_connect_device`, `--ez auto_start true`, `CompanionSessionHolder`), and redesigned the desktop UI into a Phone Link + BlueStacks/MSI App Player-inspired workflow.
 
 ## Key Architectural Decisions
-1. **Single Authoritative ADB**: Bundled `adb.exe` (`37.0.1-15733141` from `scrcpy-win64-v5.0.1.zip`) handles USB, Android 11+ `adb mdns` / `adb pair` / `adb connect`, and Android 10 `adb tcpip` cleanly without daemon version mismatches.
-2. **Bundled Signed Companion APK**: `apps/desktop/src-tauri/resources/android/droidbridge-mobile.apk` is packaged inside MSI/NSIS builds so clean Windows installations can deploy `DroidBridge Mobile` without an external Android Studio checkout.
-3. **Versioned SQLite WAL Store with Recovery**: `control_profiles`, `known_devices`, and `app_settings` live in `%LOCALAPPDATA%\DroidBridge\droidbridge.db` (`PRAGMA user_version = 2`), preserving user profiles and settings across application upgrades and uninstalls, and backing up damaged files before recovery.
-4. **Strict Separation of Verified Scopes**: Hardware tests (physical Android handsets over USB/Wi-Fi and physical 4 GB RAM Windows laptops) remain clearly separated from emulator, mock-companion, and desktop build measurements wherever physical hardware was unavailable.
+1. **Single Authoritative ADB & Auto-Connect**: Bundled `adb.exe` (`37.0.1-15733141` from `scrcpy-win64-v5.0.1.zip`) handles USB, Android 11+ `adb mdns` / `adb pair` / `adb connect`, and Android 10 `adb tcpip` cleanly. `smart_connect_device` auto-installs `droidbridge-mobile.apk`, launches `MainActivity` with `--ez auto_start true`, and pairs without manual terminal commands.
+2. **Embedded Video Pipeline & Verified Streaming Gate**: `mirror_manager.rs` + `video_decoder.rs` stream H.264/HEVC from `scrcpy-server v5.0.1` over `adb reverse`, decode planar YUV420p (`DBV1`) in Rust, verify real non-black decoded frames before marking `MirrorPhase::Streaming`, and push frames directly to `EmbeddedPhoneScreen.tsx` (WebGL2) inside DroidBridge Desktop.
+3. **Bundled Signed Companion APK**: `apps/desktop/src-tauri/resources/android/droidbridge-mobile.apk` is packaged inside MSI/NSIS builds with process-scoped socket lifecycle (`CompanionSessionHolder`) so configuration/rotation changes preserve port `38271`.
+4. **Versioned SQLite WAL Store with Recovery**: `control_profiles`, `known_devices`, and `app_settings` live in `%LOCALAPPDATA%\DroidBridge\droidbridge.db` (`PRAGMA user_version = 2`), preserving user profiles and settings across application upgrades and uninstalls, and backing up damaged files before recovery.
+5. **Strict Separation of Verified Scopes**: Hardware tests (physical Android handsets over USB/Wi-Fi and physical 4 GB RAM Windows laptops) remain clearly separated from emulator, mock-companion, and desktop build measurements wherever physical hardware was unavailable.

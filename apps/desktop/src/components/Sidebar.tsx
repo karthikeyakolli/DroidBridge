@@ -1,4 +1,5 @@
 import {
+  Activity,
   Gamepad2,
   Home,
   MonitorPlay,
@@ -12,7 +13,7 @@ import type {
   MirrorSessionInfo,
 } from "@droidbridge/shared-types";
 
-export type NavTab = "home" | "mirror" | "controls" | "devices" | "settings";
+export type NavTab = "home" | "play" | "controls" | "devices" | "settings" | "diagnostics";
 
 interface SidebarProps {
   activeTab: NavTab;
@@ -31,49 +32,45 @@ function getStatusDisplay(
 ): { label: string; tone: "ok" | "warn" | "err" | "idle"; detail: string } {
   if (mirror.phase === "streaming") {
     const suffix = controlStatus.active
-      ? ` · ${controlStatus.mode === "interact" ? "Input Live" : "Input Edit"}`
+      ? ` · ${controlStatus.mode === "interact" ? "Play Controls On" : "Edit Controls"}`
       : "";
     return {
-      label: "Mirroring Live",
+      label: "Playing Live",
       tone: "ok",
-      detail: `${mirror.deviceSerial ?? "Android"} · ${mirror.streamWidth ?? "?"}x${mirror.streamHeight ?? "?"}${suffix}`,
+      detail: `${session.deviceStatus?.model ?? "Phone"} · ${mirror.streamWidth ?? "?"}×${mirror.streamHeight ?? "?"}${suffix}`,
     };
   }
-  if (controlStatus.active) {
+  if (
+    mirror.phase === "starting" ||
+    mirror.phase === "receiving_video" ||
+    mirror.phase === "reconnecting"
+  ) {
     return {
-      label: controlStatus.mode === "interact" ? "Controls Active" : "Controls Ready",
-      tone: "ok",
-      detail: `${controlStatus.deviceSerial ?? "Android"} · ${controlStatus.profileName ?? "Profile"}`,
-    };
-  }
-  if (mirror.phase === "starting") {
-    return {
-      label: "Starting Mirror",
+      label: mirror.phase === "receiving_video" ? "Receiving Video" : "Starting Screen",
       tone: "warn",
-      detail: mirror.deviceSerial ?? "Launching scrcpy",
+      detail: session.deviceStatus?.model ?? "Preparing display...",
     };
   }
   if (!adbReady && session.phase === "idle") {
     return {
-      label: "ADB Missing",
+      label: "Setup Needed",
       tone: "err",
-      detail: "Install platform-tools",
+      detail: "Open Diagnostics",
     };
   }
-  const isMockLoopback = session.deviceSerial?.startsWith("loopback:") ?? false;
   switch (session.phase) {
     case "connected":
       return {
-        label: isMockLoopback ? "Connected (Test Mode)" : "Connected",
+        label: "Phone Linked",
         tone: "ok",
-        detail: session.deviceStatus?.model ?? session.deviceSerial ?? "Session active",
+        detail: session.deviceStatus?.model ?? "Ready to Play",
       };
     case "awaiting_pairing":
     case "authenticating":
       return {
-        label: "Awaiting Pairing",
+        label: "Enter PIN",
         tone: "warn",
-        detail: session.deviceSerial ?? `127.0.0.1:${session.localPort ?? ""}`,
+        detail: "Check phone screen",
       };
     case "forwarding":
     case "connecting":
@@ -81,19 +78,19 @@ function getStatusDisplay(
       return {
         label: "Connecting",
         tone: "warn",
-        detail: session.deviceSerial ?? "Establishing link",
+        detail: "Linking phone...",
       };
     case "error":
       return {
-        label: "Attention Needed",
+        label: "Connection Issue",
         tone: "err",
-        detail: session.lastError ?? "Connection failed",
+        detail: "Check phone & retry",
       };
     default:
       return {
-        label: "Disconnected",
+        label: "Not Connected",
         tone: "idle",
-        detail: "No active bridge",
+        detail: "Plug in USB or use Wi-Fi",
       };
   }
 }
@@ -117,7 +114,7 @@ export function Sidebar({
           </div>
           <div>
             <div className="brand-title">DroidBridge</div>
-            <div className="brand-subtitle">V1.0 · USB &amp; Wi-Fi</div>
+            <div className="brand-subtitle">Phone Gaming &amp; Link</div>
           </div>
         </div>
 
@@ -132,11 +129,11 @@ export function Sidebar({
           </button>
           <button
             type="button"
-            className={`nav-item ${activeTab === "mirror" ? "active" : ""}`}
-            onClick={() => onSelectTab("mirror")}
+            className={`nav-item ${activeTab === "play" ? "active" : ""}`}
+            onClick={() => onSelectTab("play")}
           >
             <MonitorPlay size={15} />
-            <span>Mirror</span>
+            <span>Play</span>
           </button>
           <button
             type="button"
@@ -144,7 +141,7 @@ export function Sidebar({
             onClick={() => onSelectTab("controls")}
           >
             <Gamepad2 size={15} />
-            <span>Controls</span>
+            <span>Game Controls</span>
           </button>
           <button
             type="button"
@@ -173,6 +170,15 @@ export function Sidebar({
           </div>
           <div className="status-meta">{status.detail}</div>
         </div>
+        <button
+          type="button"
+          className={`nav-item ${activeTab === "diagnostics" ? "active" : ""}`}
+          style={{ marginTop: 8, fontSize: 12 }}
+          onClick={() => onSelectTab("diagnostics")}
+        >
+          <Activity size={13} />
+          <span>Advanced Diagnostics</span>
+        </button>
       </div>
     </aside>
   );

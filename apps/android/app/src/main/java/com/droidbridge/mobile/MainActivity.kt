@@ -1,5 +1,6 @@
 package com.droidbridge.mobile
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -8,10 +9,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.HelpOutline
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.PhoneAndroid
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
@@ -26,12 +26,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import com.droidbridge.mobile.session.CompanionSessionHolder
 import com.droidbridge.mobile.session.CompanionSessionManager
-import com.droidbridge.mobile.telemetry.AndroidTelemetrySource
+import com.droidbridge.mobile.session.CompanionSessionStatus
 import com.droidbridge.mobile.ui.ActiveSessionScreen
 import com.droidbridge.mobile.ui.DeviceConnectionScreen
-import com.droidbridge.mobile.ui.DiagnosticsScreen
-import com.droidbridge.mobile.ui.SettingsScreen
+import com.droidbridge.mobile.ui.HelpAndDetailsScreen
 import com.droidbridge.mobile.ui.WelcomeScreen
 import com.droidbridge.mobile.ui.theme.DroidBridgeTheme
 
@@ -39,8 +39,7 @@ private enum class CompanionRoute(val title: String) {
     WELCOME("Welcome"),
     CONNECT("Connect"),
     SESSION("Session"),
-    DIAGNOSTICS("Diagnostics"),
-    SETTINGS("Settings"),
+    HELP("Help"),
 }
 
 class MainActivity : ComponentActivity() {
@@ -49,28 +48,50 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        sessionManager = CompanionSessionManager(AndroidTelemetrySource(applicationContext))
+        sessionManager = CompanionSessionHolder.get(this)
+        val autoStart = intent?.getBooleanExtra("auto_start", false) == true
+        if (autoStart) {
+            sessionManager.startSessionIfIdle()
+        }
 
         setContent {
             DroidBridgeTheme {
-                DroidBridgeMobileApp(sessionManager = sessionManager)
+                DroidBridgeMobileApp(
+                    sessionManager = sessionManager,
+                    initialBypassWelcome = autoStart ||
+                        sessionManager.uiState.value.status != CompanionSessionStatus.IDLE,
+                )
             }
         }
     }
 
-    override fun onDestroy() {
-        super.onDestroy()
-        if (isFinishing) {
-            sessionManager.stopSession()
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getBooleanExtra("auto_start", false)) {
+            sessionManager.startSessionIfIdle()
         }
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DroidBridgeMobileApp(sessionManager: CompanionSessionManager) {
+private fun DroidBridgeMobileApp(
+    sessionManager: CompanionSessionManager,
+    initialBypassWelcome: Boolean = false,
+) {
     val state by sessionManager.uiState.collectAsState()
-    var route by rememberSaveable { mutableStateOf(CompanionRoute.WELCOME) }
+    var route by rememberSaveable {
+        mutableStateOf(
+            if (state.status == CompanionSessionStatus.CONNECTED) {
+                CompanionRoute.SESSION
+            } else if (initialBypassWelcome) {
+                CompanionRoute.CONNECT
+            } else {
+                CompanionRoute.WELCOME
+            },
+        )
+    }
 
     Scaffold(
         topBar = {
@@ -93,19 +114,13 @@ private fun DroidBridgeMobileApp(sessionManager: CompanionSessionManager) {
                         selected = route == CompanionRoute.SESSION,
                         onClick = { route = CompanionRoute.SESSION },
                         icon = { Icon(Icons.Default.Link, contentDescription = null) },
-                        label = { Text("Session") },
+                        label = { Text("Status") },
                     )
                     NavigationBarItem(
-                        selected = route == CompanionRoute.DIAGNOSTICS,
-                        onClick = { route = CompanionRoute.DIAGNOSTICS },
-                        icon = { Icon(Icons.Default.Build, contentDescription = null) },
-                        label = { Text("Diagnostics") },
-                    )
-                    NavigationBarItem(
-                        selected = route == CompanionRoute.SETTINGS,
-                        onClick = { route = CompanionRoute.SETTINGS },
-                        icon = { Icon(Icons.Default.Settings, contentDescription = null) },
-                        label = { Text("Settings") },
+                        selected = route == CompanionRoute.HELP,
+                        onClick = { route = CompanionRoute.HELP },
+                        icon = { Icon(Icons.Default.HelpOutline, contentDescription = null) },
+                        label = { Text("Help") },
                     )
                 }
             }
@@ -118,7 +133,10 @@ private fun DroidBridgeMobileApp(sessionManager: CompanionSessionManager) {
         ) {
             when (route) {
                 CompanionRoute.WELCOME -> WelcomeScreen(
-                    onContinue = { route = CompanionRoute.CONNECT },
+                    onContinue = {
+                        sessionManager.startSessionIfIdle()
+                        route = CompanionRoute.CONNECT
+                    },
                 )
 
                 CompanionRoute.CONNECT -> DeviceConnectionScreen(
@@ -135,11 +153,8 @@ private fun DroidBridgeMobileApp(sessionManager: CompanionSessionManager) {
                     onRefreshTelemetry = { sessionManager.refreshTelemetry() },
                 )
 
-                CompanionRoute.DIAGNOSTICS -> DiagnosticsScreen(state = state)
-
-                CompanionRoute.SETTINGS -> SettingsScreen(
+                CompanionRoute.HELP -> HelpAndDetailsScreen(
                     state = state,
-                    onUpdatePort = { sessionManager.updatePort(it) },
                     onOpenWelcome = { route = CompanionRoute.WELCOME },
                 )
             }

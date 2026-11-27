@@ -1,8 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import {
+  Copy,
   Download,
+  Eye,
+  EyeOff,
   Gamepad2,
   MousePointerClick,
+  Pencil,
   Plus,
   RotateCcw,
   Save,
@@ -19,6 +23,7 @@ import type {
   InputTriggerKind,
   MirrorSessionInfo,
 } from "@droidbridge/shared-types";
+import { EmbeddedPhoneScreen } from "./EmbeddedPhoneScreen";
 
 interface ControlsViewProps {
   devices: AdbDevice[];
@@ -27,6 +32,8 @@ interface ControlsViewProps {
   profiles: ControlProfile[];
   activeProfile: ControlProfile | null;
   controlStatus: ControlSessionStatus;
+  showOverlays: boolean;
+  overlayOpacity: number;
   busy: boolean;
   errorMessage: string | null;
   onSelectProfile: (id: string) => void;
@@ -37,6 +44,12 @@ interface ControlsViewProps {
     refH: number,
   ) => void;
   onSaveProfile: (profile: ControlProfile) => void;
+  onRenameProfile: (
+    id: string,
+    newName: string,
+    targetAppId: string | null,
+  ) => void;
+  onDuplicateProfile: (id: string, newName: string | null) => void;
   onDeleteProfile: (id: string) => void;
   onRestoreDefaults: () => void;
   onExportProfile: (id: string) => Promise<string>;
@@ -44,10 +57,17 @@ interface ControlsViewProps {
   onStartControlSession: (serial: string) => void;
   onStopControlSession: () => void;
   onSetMode: (mode: ControlMode) => void;
+  onToggleOverlays: () => void;
+  onChangeOverlayOpacity: (val: number) => void;
   onDispatchInput: (
     kind: InputTriggerKind,
     code: string,
     pressed: boolean,
+  ) => void;
+  onDirectTouch: (
+    normX: number,
+    normY: number,
+    action: "down" | "move" | "up",
   ) => void;
   onReleaseAll: () => void;
 }
@@ -95,11 +115,15 @@ export function ControlsView({
   profiles,
   activeProfile,
   controlStatus,
+  showOverlays,
+  overlayOpacity,
   busy,
   errorMessage,
   onSelectProfile,
   onCreateProfile,
   onSaveProfile,
+  onRenameProfile,
+  onDuplicateProfile,
   onDeleteProfile,
   onRestoreDefaults,
   onExportProfile,
@@ -107,7 +131,10 @@ export function ControlsView({
   onStartControlSession,
   onStopControlSession,
   onSetMode,
+  onToggleOverlays,
+  onChangeOverlayOpacity,
   onDispatchInput,
+  onDirectTouch,
   onReleaseAll,
 }: ControlsViewProps) {
   const [draft, setDraft] = useState<ControlProfile | null>(activeProfile);
@@ -119,8 +146,11 @@ export function ControlsView({
     "trigger" | "up" | "down" | "left" | "right" | null
   >(null);
   const [showNewProfile, setShowNewProfile] = useState(false);
+  const [showRenameProfile, setShowRenameProfile] = useState(false);
   const [newName, setNewName] = useState("");
   const [newAppId, setNewAppId] = useState("");
+  const [renameName, setRenameName] = useState("");
+  const [renameAppId, setRenameAppId] = useState("");
   const [importOpen, setImportOpen] = useState(false);
   const [importText, setImportText] = useState("");
   const [exportText, setExportText] = useState<string | null>(null);
@@ -243,6 +273,20 @@ export function ControlsView({
     return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [capturingField, selectedBinding]);
 
+  const updateBindingPatch = (
+    bindingId: string,
+    patch: Partial<ControlBinding>,
+  ) => {
+    if (!draft) return;
+    setDraft({
+      ...draft,
+      bindings: draft.bindings.map((b) =>
+        b.id === bindingId ? { ...b, ...patch } : b,
+      ),
+    });
+    setDirty(true);
+  };
+
   const updateSelectedBinding = (
     updater: (binding: ControlBinding) => ControlBinding,
   ) => {
@@ -326,10 +370,10 @@ export function ControlsView({
     <>
       <header className="page-header">
         <div>
-          <h1 className="page-title">Controls &amp; Input Mapping</h1>
+          <h1 className="page-title">Game Controls Studio</h1>
           <p className="page-subtitle">
-            Configure normalized touch layouts, SQLite profiles, and scrcpy v5.0.1
-            control delivery.
+            Place key buttons, movement pads, and drag actions directly over your
+            phone screen. Profiles save automatically for each game.
           </p>
         </div>
         <div className="toolbar">
@@ -350,7 +394,7 @@ export function ControlsView({
                 onClick={() => onSetMode("interact")}
               >
                 <MousePointerClick size={14} />
-                <span>Interaction Mode</span>
+                <span>Test Live Controls</span>
               </button>
               <button
                 type="button"
@@ -358,7 +402,7 @@ export function ControlsView({
                 disabled={busy}
                 onClick={onStopControlSession}
               >
-                <span>Disconnect Controls</span>
+                <span>Pause Controls</span>
               </button>
             </>
           ) : (
@@ -371,8 +415,8 @@ export function ControlsView({
               <Gamepad2 size={14} />
               <span>
                 {targetDevice
-                  ? `Connect Control Channel (${targetDevice.model ?? targetDevice.serial})`
-                  : "No Authorized USB Device"}
+                  ? `Enable Controls (${targetDevice.model ?? targetDevice.serial})`
+                  : "No Phone Ready"}
               </span>
             </button>
           )}
@@ -434,6 +478,34 @@ export function ControlsView({
               className="btn"
               disabled={busy || !draft || !isEditMode}
               onClick={() => {
+                if (!draft) return;
+                setRenameName(draft.name);
+                setRenameAppId(draft.targetAppId ?? "");
+                setShowRenameProfile((v) => !v);
+                setShowNewProfile(false);
+              }}
+            >
+              <Pencil size={13} />
+              <span>Rename</span>
+            </button>
+
+            <button
+              type="button"
+              className="btn"
+              disabled={busy || !draft || !isEditMode}
+              onClick={() =>
+                draft && onDuplicateProfile(draft.id, `${draft.name} Copy`)
+              }
+            >
+              <Copy size={13} />
+              <span>Duplicate</span>
+            </button>
+
+            <button
+              type="button"
+              className="btn"
+              disabled={busy || !draft || !isEditMode}
+              onClick={() => {
                 if (draft) {
                   void onExportProfile(draft.id).then((json) => setExportText(json));
                 }
@@ -460,7 +532,7 @@ export function ControlsView({
               onClick={onRestoreDefaults}
             >
               <RotateCcw size={13} />
-              <span>Restore Defaults</span>
+              <span>Reset Layout</span>
             </button>
 
             <button
@@ -474,6 +546,38 @@ export function ControlsView({
             </button>
           </div>
         </div>
+
+        {showRenameProfile && draft && (
+          <div className="inline-form-row">
+            <input
+              className="input"
+              placeholder="Profile name"
+              value={renameName}
+              onChange={(e) => setRenameName(e.target.value)}
+            />
+            <input
+              className="input mono"
+              placeholder="Target game package (optional)"
+              value={renameAppId}
+              onChange={(e) => setRenameAppId(e.target.value)}
+            />
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={!renameName.trim() || busy}
+              onClick={() => {
+                onRenameProfile(
+                  draft.id,
+                  renameName.trim(),
+                  renameAppId.trim() || null,
+                );
+                setShowRenameProfile(false);
+              }}
+            >
+              Save Name
+            </button>
+          </div>
+        )}
 
         {showNewProfile && (
           <div className="inline-form-row">
@@ -571,15 +675,35 @@ export function ControlsView({
                   : "Focus this pad or the DroidBridge Mirror window to send real-time mapped inputs to Android."}
               </p>
             </div>
-            <div style={{ display: "flex", gap: 8 }}>
-              <span className="badge mono">
-                {controlStatus.displayWidth ?? draft?.referenceWidth ?? 1080}×
-                {controlStatus.displayHeight ?? draft?.referenceHeight ?? 2400} ({orientation})
-              </span>
-              <span className={`badge ${controlStatus.active ? "ok" : ""}`}>
-                {controlStatus.active
-                  ? `Pointers: ${controlStatus.activePointers}/${controlStatus.maxSimultaneousPointers}`
-                  : "Control Offline"}
+            <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+              <button type="button" className="btn" onClick={onToggleOverlays}>
+                {showOverlays ? <Eye size={13} /> : <EyeOff size={13} />}
+                <span>{showOverlays ? "Hide Key Badges" : "Show Key Badges"}</span>
+              </button>
+              <label
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 6,
+                  fontSize: 12,
+                  color: "var(--text-secondary)",
+                }}
+              >
+                <span>Opacity</span>
+                <input
+                  type="range"
+                  min={0.15}
+                  max={1}
+                  step={0.05}
+                  value={overlayOpacity}
+                  onChange={(e) => onChangeOverlayOpacity(Number(e.target.value))}
+                  style={{ width: 78 }}
+                />
+              </label>
+              <span className={`badge ${mirror.phase === "streaming" ? "ok" : ""}`}>
+                {mirror.phase === "streaming"
+                  ? `Live Screen ${mirror.streamWidth ?? "?"}×${mirror.streamHeight ?? "?"}`
+                  : `${controlStatus.displayWidth ?? draft?.referenceWidth ?? 1080}×${controlStatus.displayHeight ?? draft?.referenceHeight ?? 2400}`}
               </span>
             </div>
           </div>
@@ -587,20 +711,20 @@ export function ControlsView({
           {isEditMode && (
             <div className="toolbar" style={{ marginBottom: 12, flexWrap: "wrap" }}>
               <button type="button" className="btn" onClick={() => addBinding("tap")}>
-                + Tap
+                + Tap Button
               </button>
               <button type="button" className="btn" onClick={() => addBinding("hold")}>
-                + Hold
+                + Hold Button
               </button>
               <button
                 type="button"
                 className="btn"
                 onClick={() => addBinding("directional")}
               >
-                + Directional
+                + Movement D-Pad
               </button>
               <button type="button" className="btn" onClick={() => addBinding("drag")}>
-                + Drag
+                + Swipe / Drag
               </button>
               <button type="button" className="btn" onClick={() => addBinding("key")}>
                 + Android Key
@@ -608,24 +732,42 @@ export function ControlsView({
             </div>
           )}
 
-          <div className="preview-stage">
-            <div
-              ref={canvasRef}
-              tabIndex={0}
-              className={`phone-canvas ${isLandscape ? "landscape" : "portrait"} ${
-                !isEditMode ? "interactive" : ""
-              }`}
-              onKeyDown={(e) => handlePreviewKey(e, true)}
-              onKeyUp={(e) => handlePreviewKey(e, false)}
-              onMouseDown={(e) => handlePreviewMouse(e, true)}
-              onMouseUp={(e) => handlePreviewMouse(e, false)}
-              onContextMenu={(e) => {
-                if (!isEditMode) e.preventDefault();
-              }}
-              onBlur={() => {
-                if (!isEditMode && controlStatus.active) onReleaseAll();
-              }}
-            >
+          {mirror.phase === "streaming" && mirror.wsPort ? (
+            <div className="play-stage" style={{ minHeight: 520, height: 560 }}>
+              <EmbeddedPhoneScreen
+                mirror={mirror}
+                controlStatus={controlStatus}
+                activeProfile={draft}
+                showOverlays={showOverlays}
+                overlayOpacity={overlayOpacity}
+                allowEditOnStream={isEditMode}
+                selectedBindingId={selectedBindingId}
+                onSelectBinding={setSelectedBindingId}
+                onUpdateBinding={updateBindingPatch}
+                onDispatchInput={onDispatchInput}
+                onDirectTouch={onDirectTouch}
+                onReleaseAll={onReleaseAll}
+              />
+            </div>
+          ) : (
+            <div className="preview-stage">
+              <div
+                ref={canvasRef}
+                tabIndex={0}
+                className={`phone-canvas ${isLandscape ? "landscape" : "portrait"} ${
+                  !isEditMode ? "interactive" : ""
+                }`}
+                onKeyDown={(e) => handlePreviewKey(e, true)}
+                onKeyUp={(e) => handlePreviewKey(e, false)}
+                onMouseDown={(e) => handlePreviewMouse(e, true)}
+                onMouseUp={(e) => handlePreviewMouse(e, false)}
+                onContextMenu={(e) => {
+                  if (!isEditMode) e.preventDefault();
+                }}
+                onBlur={() => {
+                  if (!isEditMode && controlStatus.active) onReleaseAll();
+                }}
+              >
               {(draft?.bindings ?? []).map((b) => {
                 const isSelected = b.id === selectedBindingId;
                 const isTriggered =
@@ -729,6 +871,7 @@ export function ControlsView({
               })}
             </div>
           </div>
+          )}
         </section>
 
         <aside className="mirror-sidebar-panel">

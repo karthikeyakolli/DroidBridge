@@ -116,6 +116,15 @@ class CompanionSessionManager(
         refreshTelemetry()
     }
 
+    fun startSessionIfIdle() {
+        val current = _uiState.value.status
+        if (current == CompanionSessionStatus.IDLE || current == CompanionSessionStatus.ERROR) {
+            startSession()
+        } else {
+            refreshTelemetry()
+        }
+    }
+
     fun startSession() {
         stopSessionInternal(reason = null)
 

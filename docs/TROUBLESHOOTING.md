@@ -1,47 +1,55 @@
-# DroidBridge V1 — Troubleshooting Guide
+# DroidBridge — Troubleshooting Guide
 
-## 1. Device Not Detected Over USB
+## 1. Phone Not Appearing in Home or Devices
 
-- **Symptom**: ADB shows 0 devices after plugging in the USB cable.
+- **Symptom**: Phone is plugged in or on Wi-Fi, but DroidBridge shows zero ready phones.
 - **Checks**:
-  1. Confirm **Developer Options** and **USB Debugging** are enabled on the phone.
-  2. Switch the phone USB mode from *Charging only* to *File Transfer (MTP)* if required by the OEM.
-  3. Try a direct motherboard/laptop USB port and a data-capable cable (charge-only cables never enumerate ADB).
-  4. Verify Google/OEM USB drivers in Windows Device Manager if Android appears with a warning triangle.
+  1. Confirm **Developer Options** and **USB Debugging** are turned on in Android Settings.
+  2. Switch Android's USB mode from *Charging only* to *File Transfer (MTP)* if prompted.
+  3. Try a direct motherboard/laptop USB port and a data-capable cable (charge-only cables never carry data).
+  4. On Windows, check Device Manager for missing Google/OEM ADB USB drivers.
 
-## 2. Device Stuck in `unauthorized` State
+## 2. "Permission Needed" / `unauthorized` Phone
 
-- **Symptom**: Device appears in **Devices** with `Unauthorized` badge, or wireless connect reports `AuthorizationRequired`.
+- **Symptom**: DroidBridge shows **Permission Needed** next to your phone.
 - **Resolution**:
-  1. Unlock the phone screen and accept the *"Allow USB debugging?"* RSA fingerprint prompt (check *Always allow from this computer*).
-  2. If no prompt appears, open **Developer Options -> Revoke USB debugging authorizations**, reconnect, and accept the new prompt.
+  1. Unlock the phone screen and tap **Allow** on *"Allow USB debugging?"* (check *Always allow from this computer*).
+  2. If no popup appears, open **Developer Options -> Revoke USB debugging authorizations**, reconnect, and accept the prompt.
 
-## 3. Companion APK Installation Fails (`INSTALL_FAILED_UPDATE_INCOMPATIBLE`)
+## 3. Companion Install Fails (`INSTALL_FAILED_UPDATE_INCOMPATIBLE`)
 
-- **Symptom**: Installing the V1 release companion fails because an older debug APK was previously installed with a different signing certificate.
+- **Symptom**: Auto-install or APK install fails because an older developer/debug build with a different key is still installed.
 - **Resolution**:
-  1. Uninstall the existing **DroidBridge Mobile** app on the phone (or run `adb uninstall com.droidbridge.mobile`).
-  2. Click **Install Companion** in DroidBridge Desktop **Devices** (or run `adb install droidbridge-mobile.apk`).
+  1. Uninstall **DroidBridge Mobile** from the phone (or run `adb uninstall com.droidbridge.mobile`).
+  2. Click **Connect Phone** in DroidBridge Desktop **Home** to auto-install the release APK cleanly.
 
-## 4. Companion Connection Refused / Timed Out
+## 4. "Waiting for Phone Companion" / Connection Refused
 
-- **Symptom**: `Failed connecting to companion... Ensure DroidBridge Mobile is open`.
+- **Symptom**: `Connect Phone` could not reach the companion on the phone.
 - **Checks**:
-  1. Open **DroidBridge Mobile** on the phone and tap **Start Companion Session**.
-  2. Verify the companion shows **Listening on 127.0.0.1:38271** (or matches the Remote Port configured in **Settings**).
-  3. If switching between two ADB binaries externally (e.g., Android Studio), close or align them — DroidBridge uses its bundled `adb.exe` (`37.0.1`) by default.
+  1. Ensure the phone screen is unlocked so DroidBridge can launch **DroidBridge Mobile** automatically (`auto_start`).
+  2. If battery optimization or background restrictions stopped the app, open **DroidBridge Mobile** on the phone — it binds automatically on startup (`Connect` tab).
+  3. Open **Advanced Diagnostics** in the bottom-left sidebar to check `ADB`, `Companion Session`, and `Last Error`, or copy the diagnostics JSON.
 
-## 5. Wireless Debugging Cannot Pair or Connect
+## 5. Wi-Fi Pairing Cannot Find or Connect to Phone
 
-- **Symptom**: `adb mdns` finds zero services, or `adb pair` / `adb connect` fails.
+- **Symptom**: Automatic discovery finds no phone, or Wi-Fi connect fails.
 - **Checks**:
-  1. Confirm Windows and the Android phone are on the same Wi-Fi SSID (guest Wi-Fi / AP isolation blocks peer-to-peer LAN traffic and mDNS).
-  2. In Android **Settings -> Developer Options -> Wireless Debugging**, note that the **pairing port** (inside *Pair device with pairing code*) is different from the **connection port** shown on the main Wireless Debugging screen.
-  3. If mDNS doesn't populate automatically on Windows, enter the phone's IP address and port manually in DroidBridge **Devices**.
+  1. Confirm Windows and the Android phone are on the same Wi-Fi network (guest networks / AP isolation block peer-to-peer Wi-Fi debugging).
+  2. In Android **Settings -> Developer Options -> Wireless Debugging**, note that the **pairing code + port** (inside *Pair device with pairing code*) is different from the **main Wireless Debugging port**.
+  3. Enter the IP address and port manually in **Devices -> Pair Phone over Wi-Fi** if automatic discovery is blocked by your router.
 
-## 6. Controls Not Responding or Stuck Keys
+## 6. Black or Frozen Embedded Screen in **Play**
+
+- **Symptom**: Video stream fails to show real frames or shows `all_black_frames` / `no_video_packets`.
+- **Checks**:
+  1. Unlock the phone screen — secure lock screens and protected DRM/banking apps block frame capture with black frames by design.
+  2. Try lowering Quality from **High** (`1080p / 60 FPS`) to **Balanced** (`720p / 30 FPS`) in **Play**.
+  3. Open **Advanced Diagnostics** to verify `Packets`, `Frames Decoded`, `Non-Black Frames`, and `WebGL2 Renderer` telemetry.
+
+## 7. Game Controls Not Responding or Stuck Keys
 
 - **Checks**:
-  1. Make sure Control Mode in **Controls** is switched to **Interaction Mode** (not *Edit Mode*) AND the native `scrcpy` viewer window is focused in the foreground.
-  2. Click **Release All** (or click away from the mirror window) if any held pointer needs immediate reset.
-  3. On Xiaomi/Redmi/POCO/Oppo/Vivo devices, check Developer Options for *"USB Debugging (Security settings)"* to allow simulated input injection.
+  1. In **Play**, make sure the control mode toggle is set to **Play Mode** (not *Edit Mode*) and click inside the embedded phone screen so it has keyboard focus.
+  2. Click **Release All** (or click outside the embedded screen) to release any stuck keys immediately.
+  3. On Xiaomi/Redmi/POCO/Oppo/Vivo phones, enable *"USB Debugging (Security settings)"* in Android Developer Options so Android permits touch injection.

@@ -2,11 +2,10 @@ import { useState, type FormEvent } from "react";
 import {
   AlertTriangle,
   ArrowRight,
-  CheckCircle2,
   KeyRound,
+  MonitorPlay,
   RefreshCw,
   Smartphone,
-  Terminal,
   Usb,
   Wifi,
 } from "lucide-react";
@@ -14,6 +13,7 @@ import type {
   AdbDevice,
   AdbEnvironmentStatus,
   ConnectionSessionInfo,
+  KnownDevicePreference,
   WirelessStateInfo,
 } from "@droidbridge/shared-types";
 import { DeviceStatusPanel } from "./DeviceStatusPanel";
@@ -24,44 +24,19 @@ interface HomeViewProps {
   selectedSerial: string | null;
   session: ConnectionSessionInfo;
   wireless: WirelessStateInfo;
+  knownDevices: KnownDevicePreference[];
   busy: boolean;
   errorMessage: string | null;
   onRefresh: () => void;
+  onGoToPlay: () => void;
   onGoToDevices: () => void;
-  onSelectTransport: (transport: "usb" | "wifi") => void;
+  onGoToDiagnostics: () => void;
   onBeginConnection: (serial: string) => void;
   onSubmitPairingCode: (code: string) => void;
   onRefreshStatus: () => void;
   onPing: () => void;
   onDisconnect: () => void;
-  onReconnectWireless: () => void;
-  onDisconnectWireless: () => void;
-}
-
-function formatWirelessPhase(phase: WirelessStateInfo["phase"]): {
-  label: string;
-  tone: "ok" | "warn" | "err" | "";
-} {
-  switch (phase) {
-    case "connected":
-      return { label: "Connected", tone: "ok" };
-    case "discovering":
-      return { label: "Discovering", tone: "warn" };
-    case "pairing_required":
-      return { label: "Pairing Required", tone: "warn" };
-    case "pairing":
-      return { label: "Pairing", tone: "warn" };
-    case "connecting":
-      return { label: "Connecting", tone: "warn" };
-    case "reconnecting":
-      return { label: "Reconnecting", tone: "warn" };
-    case "authorization_required":
-      return { label: "Authorization Required", tone: "err" };
-    case "connection_failed":
-      return { label: "Connection Failed", tone: "err" };
-    default:
-      return { label: "Disconnected", tone: "" };
-  }
+  onReconnectKnownWifi: (host: string, port: number) => void;
 }
 
 export function isWirelessSerial(serial: string): boolean {
@@ -79,33 +54,21 @@ export function HomeView({
   selectedSerial,
   session,
   wireless,
+  knownDevices,
   busy,
   errorMessage,
   onRefresh,
+  onGoToPlay,
   onGoToDevices,
-  onSelectTransport,
+  onGoToDiagnostics,
   onBeginConnection,
   onSubmitPairingCode,
   onRefreshStatus,
   onPing,
   onDisconnect,
-  onReconnectWireless,
-  onDisconnectWireless,
+  onReconnectKnownWifi,
 }: HomeViewProps) {
   const [pairingCode, setPairingCode] = useState("");
-
-  const activeDevice =
-    devices.find((d) => d.serial === (session.deviceSerial ?? selectedSerial)) ??
-    devices.find((d) =>
-      wireless.selectedTransport === "wifi"
-        ? isWirelessSerial(d.serial) && d.state === "device"
-        : !isWirelessSerial(d.serial) && d.state === "device",
-    ) ??
-    devices.find((d) => d.state === "device") ??
-    devices[0] ??
-    null;
-
-  const wirelessBadge = formatWirelessPhase(wireless.phase);
 
   const handlePairSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -115,118 +78,113 @@ export function HomeView({
     setPairingCode("");
   };
 
+  const connectedDevice = devices.find((d) => d.serial === session.deviceSerial);
+  const wifiSavedNotVisible = knownDevices.filter(
+    (kd) =>
+      kd.preferredTransport === "wifi-adb" &&
+      kd.lastHost &&
+      kd.lastPort &&
+      !devices.some((d) => d.serial === kd.serial),
+  );
+
   return (
     <>
       <header className="page-header">
         <div>
-          <h1 className="page-title">Device Link</h1>
+          <h1 className="page-title">Home</h1>
           <p className="page-subtitle">
-            Establish an authenticated USB or Wireless ADB session with DroidBridge
-            Mobile.
+            Connect your Android phone over USB or Wi-Fi to mirror the screen and play with PC controls.
           </p>
         </div>
         <div className="toolbar">
-          <div className="segmented">
-            <button
-              type="button"
-              className={`btn ${wireless.selectedTransport === "usb" ? "btn-primary" : ""}`}
-              disabled={busy}
-              onClick={() => onSelectTransport("usb")}
-            >
-              <Usb size={13} />
-              <span>USB</span>
-            </button>
-            <button
-              type="button"
-              className={`btn ${wireless.selectedTransport === "wifi" ? "btn-primary" : ""}`}
-              disabled={busy}
-              onClick={() => onSelectTransport("wifi")}
-            >
-              <Wifi size={13} />
-              <span>Wi-Fi</span>
-            </button>
-          </div>
           <button type="button" className="btn" disabled={busy} onClick={onRefresh}>
             <RefreshCw size={14} />
-            <span>Scan Devices</span>
+            <span>Check for Phones</span>
           </button>
           <button type="button" className="btn" onClick={onGoToDevices}>
-            <Smartphone size={14} />
-            <span>Manage Devices</span>
+            <Wifi size={14} />
+            <span>Pair Over Wi-Fi</span>
           </button>
         </div>
       </header>
+
+      <section className="phonelink-hero">
+        <div>
+          <div style={{ fontSize: 16, fontWeight: 600 }}>
+            {session.phase === "connected"
+              ? `${session.deviceStatus?.model ?? connectedDevice?.model ?? "Your Phone"} is Linked`
+              : devices.some((d) => d.state === "device")
+                ? "Phone Ready to Connect"
+                : "Connect Your Android Phone"}
+          </div>
+          <div style={{ fontSize: 12, color: "var(--text-secondary)", marginTop: 4 }}>
+            {session.phase === "connected"
+              ? "Your phone screen and game controls are ready whenever you open Play."
+              : "Plug in a USB cable (with USB debugging enabled) or pair over Wi-Fi on Devices."}
+          </div>
+        </div>
+        <div className="toolbar">
+          {session.phase === "connected" || devices.some((d) => d.state === "device") ? (
+            <button type="button" className="btn btn-primary" onClick={onGoToPlay}>
+              <MonitorPlay size={14} />
+              <span>Open Play Screen</span>
+            </button>
+          ) : (
+            <button type="button" className="btn btn-primary" disabled={busy} onClick={onRefresh}>
+              <RefreshCw size={14} />
+              <span>Find My Phone</span>
+            </button>
+          )}
+        </div>
+      </section>
 
       {env && !env.available && (
         <div className="alert err">
           <div>
             <div className="alert-title">
-              <AlertTriangle
-                size={14}
-                style={{ verticalAlign: "-2px", marginRight: 6 }}
-              />
-              ADB executable not found
+              <AlertTriangle size={14} style={{ verticalAlign: "-2px", marginRight: 6 }} />
+              Phone connection tools need attention
             </div>
             <div style={{ color: "var(--text-secondary)", fontSize: 12 }}>
-              {env.error ??
-                "Android Debug Bridge (adb.exe) is required for USB and wireless discovery."}
+              DroidBridge could not find the bundled Android connection helper. Check Settings or Advanced Diagnostics.
             </div>
-            <ul className="alert-list">
-              {env.installGuidance.map((line, i) => (
-                <li key={i}>{line}</li>
-              ))}
-            </ul>
           </div>
+          <button type="button" className="btn" onClick={onGoToDiagnostics}>
+            Diagnostics
+          </button>
         </div>
       )}
 
       {(errorMessage || wireless.lastError) && (
         <div className="alert err">
           <div>
-            <div className="alert-title">Connection Notice</div>
+            <div className="alert-title">Could not finish connecting</div>
             <div style={{ color: "var(--text-secondary)", fontSize: 12 }}>
               {errorMessage ?? wireless.lastError}
             </div>
-            {wireless.troubleshootingHint && (
-              <div style={{ color: "var(--text-muted)", fontSize: 12, marginTop: 4 }}>
-                {wireless.troubleshootingHint}
-              </div>
-            )}
           </div>
+          <button type="button" className="btn" onClick={onGoToDiagnostics}>
+            Details
+          </button>
         </div>
       )}
 
-      {session.phase === "connected" && (
-        <DeviceStatusPanel
-          session={session}
-          busy={busy}
-          onRefreshStatus={onRefreshStatus}
-          onPing={onPing}
-          onDisconnect={onDisconnect}
-        />
-      )}
-
-      {(session.phase === "awaiting_pairing" ||
-        session.phase === "authenticating") && (
+      {(session.phase === "awaiting_pairing" || session.phase === "authenticating") && (
         <section className="card">
           <div className="card-header">
             <div>
               <h2 className="card-title">
-                <KeyRound
-                  size={15}
-                  style={{ verticalAlign: "-2px", marginRight: 6 }}
-                />
-                Enter Companion Pairing Code
+                <KeyRound size={15} style={{ verticalAlign: "-2px", marginRight: 6 }} />
+                Enter Phone Pairing Code
               </h2>
               <p className="card-desc">
-                Read the 6-digit temporary pairing code displayed in DroidBridge Mobile
-                on your phone.
+                Look at DroidBridge Mobile on your phone and enter the 6-digit code shown there.
               </p>
             </div>
             <span className="badge warn">
               {session.remainingAuthAttempts !== null
-                ? `${session.remainingAuthAttempts} attempts left`
-                : "Ephemeral session"}
+                ? `${session.remainingAuthAttempts} tries left`
+                : "Temporary PIN"}
             </span>
           </div>
 
@@ -255,211 +213,165 @@ export function HomeView({
               className="btn btn-primary"
               disabled={busy || pairingCode.trim().length < 4}
             >
-              <span>Authenticate</span>
+              <span>Link Phone</span>
               <ArrowRight size={14} />
             </button>
-            <button
-              type="button"
-              className="btn"
-              disabled={busy}
-              onClick={onDisconnect}
-            >
+            <button type="button" className="btn" disabled={busy} onClick={onDisconnect}>
               Cancel
             </button>
           </form>
         </section>
       )}
 
-      <div className="grid-2">
-        <section className="card">
-          <div className="card-header">
-            <div>
-              <h2 className="card-title">
-                {wireless.selectedTransport === "wifi"
-                  ? "Wireless ADB Readiness"
-                  : "USB Readiness"}
-              </h2>
-              <p className="card-desc">Authoritative ADB toolchain and active device</p>
-            </div>
-            {wireless.selectedTransport === "wifi" ? (
-              <span className={`badge ${wirelessBadge.tone}`}>{wirelessBadge.label}</span>
-            ) : env?.available ? (
-              <span className="badge ok">
-                <CheckCircle2 size={12} />
-                ADB Ready
-              </span>
-            ) : (
-              <span className="badge err">ADB Missing</span>
-            )}
-          </div>
+      {session.phase === "connected" && (
+        <DeviceStatusPanel
+          session={session}
+          busy={busy}
+          onRefreshStatus={onRefreshStatus}
+          onPing={onPing}
+          onDisconnect={onDisconnect}
+        />
+      )}
 
-          <div className="kv-grid">
-            <div className="kv-item">
-              <div className="kv-label">Authoritative ADB</div>
-              <div className="kv-value mono" style={{ fontSize: 11 }}>
-                {env?.executablePath ?? "Not detected"}
-              </div>
+      <section className="card">
+        <div className="card-header">
+          <div>
+            <h2 className="card-title">Your Android Phones</h2>
+            <p className="card-desc">
+              Click Connect — DroidBridge automatically installs, opens the phone app, and links safely.
+            </p>
+          </div>
+          <span className="badge">{devices.length + wifiSavedNotVisible.length} known</span>
+        </div>
+
+        {devices.length === 0 && wifiSavedNotVisible.length === 0 ? (
+          <div className="empty-state">
+            <Smartphone size={24} style={{ marginBottom: 8, opacity: 0.7 }} />
+            <div style={{ fontWeight: 600, color: "var(--text-primary)" }}>
+              No phone detected yet
             </div>
-            <div className="kv-item">
-              <div className="kv-label">
-                {wireless.selectedTransport === "wifi" ? "Wireless Endpoint" : "Detected Devices"}
-              </div>
-              <div className="kv-value mono">
-                {wireless.selectedTransport === "wifi"
-                  ? wireless.activeSerial ?? "Not connected"
-                  : devices.length}
-              </div>
+            <div style={{ marginTop: 6, fontSize: 12 }}>
+              1. Plug your Android phone in via USB (with USB debugging turned on).<br />
+              2. Tap <strong>Allow</strong> on the phone prompt when it pops up.<br />
+              3. Or open <strong>Pair Over Wi-Fi</strong> for wireless setup.
             </div>
           </div>
+        ) : (
+          <div className="device-list">
+            {devices.map((device) => {
+              const isConnected =
+                session.phase === "connected" && session.deviceSerial === device.serial;
+              const isSelected = device.serial === selectedSerial;
+              const isWifi = isWirelessSerial(device.serial);
+              const needsApproval = device.state === "unauthorized";
+              const isReady = device.state === "device";
 
-          {wireless.selectedTransport === "wifi" &&
-            (wireless.activeHost || wireless.phase === "connection_failed" || wireless.phase === "authorization_required") && (
-              <div className="toolbar" style={{ marginTop: 12 }}>
-                {wireless.activeHost && (
-                  <button
-                    type="button"
-                    className="btn"
-                    disabled={busy}
-                    onClick={onReconnectWireless}
-                  >
-                    <RefreshCw size={13} />
-                    <span>Reconnect Wireless</span>
-                  </button>
-                )}
-                {wireless.phase === "connected" && (
-                  <button
-                    type="button"
-                    className="btn btn-danger"
-                    disabled={busy}
-                    onClick={onDisconnectWireless}
-                  >
-                    <span>Disconnect Wireless</span>
-                  </button>
-                )}
-                <button type="button" className="btn" onClick={onGoToDevices}>
-                  <span>Wireless Setup</span>
+              return (
+                <div
+                  key={device.serial}
+                  className={`phonelink-device-card ${isConnected ? "connected" : ""} ${isSelected ? "selected" : ""}`}
+                >
+                  <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                    <div className="brand-mark" style={{ background: "var(--bg-surface)" }}>
+                      <Smartphone size={16} />
+                    </div>
+                    <div>
+                      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                        <strong style={{ fontSize: 14 }}>
+                          {device.model ?? "Android Phone"}
+                        </strong>
+                        <span className="badge">
+                          {isWifi ? <Wifi size={11} /> : <Usb size={11} />}
+                          {isWifi ? "Wi-Fi" : "USB"}
+                        </span>
+                        {isConnected ? (
+                          <span className="badge ok">Connected</span>
+                        ) : isReady ? (
+                          <span className="badge ok">Available</span>
+                        ) : needsApproval ? (
+                          <span className="badge warn">Needs Phone Approval</span>
+                        ) : (
+                          <span className="badge err">Offline</span>
+                        )}
+                      </div>
+                      <div style={{ fontSize: 12, color: "var(--text-secondary)", marginTop: 2 }}>
+                        {needsApproval
+                          ? "Unlock your phone and tap Allow on the debugging popup."
+                          : isConnected
+                            ? "Ready to mirror and play"
+                            : isReady
+                              ? device.companionInstalled
+                                ? "Companion app ready"
+                                : "Will set up companion automatically on Connect"
+                              : "Reconnect USB cable or Wi-Fi network"}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="toolbar">
+                    {isConnected ? (
+                      <>
+                        <button type="button" className="btn btn-primary" onClick={onGoToPlay}>
+                          <MonitorPlay size={14} />
+                          <span>Play</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-danger"
+                          disabled={busy}
+                          onClick={onDisconnect}
+                        >
+                          Disconnect
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        disabled={busy || !isReady || session.phase === "awaiting_pairing"}
+                        onClick={() => onBeginConnection(device.serial)}
+                      >
+                        {busy ? "Connecting..." : "Connect"}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+
+            {wifiSavedNotVisible.map((kd) => (
+              <div key={kd.serial} className="phonelink-device-card">
+                <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                  <div className="brand-mark" style={{ background: "var(--bg-surface)" }}>
+                    <Wifi size={16} />
+                  </div>
+                  <div>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                      <strong style={{ fontSize: 14 }}>{kd.label}</strong>
+                      <span className="badge">Saved Wi-Fi</span>
+                    </div>
+                    <div style={{ fontSize: 12, color: "var(--text-secondary)", marginTop: 2 }}>
+                      Previously paired wireless phone — tap Reconnect when on the same Wi-Fi.
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={busy}
+                  onClick={() =>
+                    kd.lastHost &&
+                    kd.lastPort &&
+                    onReconnectKnownWifi(kd.lastHost, kd.lastPort)
+                  }
+                >
+                  Reconnect Wi-Fi
                 </button>
               </div>
-            )}
-
-          {activeDevice ? (
-            <div
-              style={{
-                marginTop: 14,
-                paddingTop: 14,
-                borderTop: "1px solid var(--border-subtle)",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                gap: 12,
-              }}
-            >
-              <div>
-                <div style={{ fontWeight: 600 }}>
-                  {activeDevice.model ?? activeDevice.serial}{" "}
-                  <span className="badge" style={{ marginLeft: 6 }}>
-                    {isWirelessSerial(activeDevice.serial) ? "Wi-Fi" : "USB"}
-                  </span>
-                </div>
-                <div className="mono" style={{ fontSize: 11, color: "var(--text-muted)" }}>
-                  {activeDevice.serial} · state: {activeDevice.state}
-                </div>
-                {activeDevice.state === "unauthorized" && (
-                  <div style={{ marginTop: 4, fontSize: 12, color: "var(--status-warn)" }}>
-                    Unlock your phone and accept the &ldquo;Allow USB/Wireless debugging?&rdquo; dialog.
-                  </div>
-                )}
-                {activeDevice.state === "offline" && (
-                  <div style={{ marginTop: 4, fontSize: 12, color: "var(--status-err)" }}>
-                    Device is offline. Reconnect the USB cable or verify Wi-Fi Wireless Debugging.
-                  </div>
-                )}
-              </div>
-              <button
-                type="button"
-                className="btn btn-primary"
-                disabled={
-                  busy ||
-                  activeDevice.state !== "device" ||
-                  session.phase === "connected" ||
-                  session.phase === "awaiting_pairing"
-                }
-                onClick={() => onBeginConnection(activeDevice.serial)}
-              >
-                <span>
-                  {isWirelessSerial(activeDevice.serial)
-                    ? "Connect Companion (Wi-Fi)"
-                    : "Connect USB"}
-                </span>
-              </button>
-            </div>
-          ) : (
-            <div className="empty-state" style={{ marginTop: 14 }}>
-              No Android device detected. Connect via USB or open{" "}
-              <strong>Devices</strong> to pair over Wi-Fi (Android 11+).
-            </div>
-          )}
-        </section>
-
-        <section className="card">
-          <div className="card-header">
-            <div>
-              <h2 className="card-title">
-                <Terminal
-                  size={15}
-                  style={{ verticalAlign: "-2px", marginRight: 6 }}
-                />
-                {wireless.selectedTransport === "wifi"
-                  ? "Phase 4 Wireless Workflow"
-                  : "Phase 1 USB Connection Flow"}
-              </h2>
-              <p className="card-desc">
-                {wireless.selectedTransport === "wifi"
-                  ? "Android 11+ Wireless Debugging (companion stays loopback-only)"
-                  : "Step-by-step USB Device Link sequence"}
-              </p>
-            </div>
+            ))}
           </div>
-          {wireless.selectedTransport === "wifi" ? (
-            <ol className="steps-list">
-              <li>Connect your Android 11+ phone and Windows PC to the same Wi-Fi network.</li>
-              <li>
-                Open <strong>Developer Options -&gt; Wireless Debugging</strong> on Android and
-                tap <strong>Pair device with pairing code</strong>.
-              </li>
-              <li>
-                In <strong>Devices</strong>, scan mDNS or enter the pairing IP/port and 6-digit
-                code to pair, then connect to the main Wireless Debugging IP/port.
-              </li>
-              <li>
-                Open <strong>DroidBridge Mobile</strong>, tap{" "}
-                <strong>Start Companion Session</strong>, and click{" "}
-                <strong>Connect Companion (Wi-Fi)</strong>.
-              </li>
-              <li>
-                Mirroring and Controls automatically target the active wireless ADB device.
-              </li>
-            </ol>
-          ) : (
-            <ol className="steps-list">
-              <li>Enable Developer Options and USB Debugging on your Android device.</li>
-              <li>Accept the RSA USB debugging authorization prompt on the phone.</li>
-              <li>
-                Install and launch <strong>DroidBridge Mobile</strong> from the Devices
-                page if not already installed.
-              </li>
-              <li>
-                Tap <strong>Start Companion Session</strong> on Android to bind{" "}
-                <span className="mono">127.0.0.1:38271</span>.
-              </li>
-              <li>
-                Click <strong>Connect USB</strong> and enter the 6-digit ephemeral
-                pairing code.
-              </li>
-            </ol>
-          )}
-        </section>
-      </div>
+        )}
+      </section>
     </>
   );
 }

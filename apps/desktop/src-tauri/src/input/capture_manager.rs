@@ -121,6 +121,40 @@ impl InputCaptureManager {
         Ok(next_list)
     }
 
+    pub async fn rename_profile(
+        &self,
+        id: &str,
+        new_name: String,
+        target_app_id: Option<String>,
+    ) -> Result<ControlProfile, String> {
+        let updated = self
+            .profiles
+            .lock()
+            .await
+            .rename_profile(id, new_name, target_app_id)?;
+        let active_id = self.status.lock().await.profile_id.clone();
+        if active_id.as_deref() == Some(updated.id.as_str()) {
+            let mut eng = self.engine.lock().await;
+            eng.set_profile(Some(updated.clone()));
+            self.status.lock().await.profile_name = Some(updated.name.clone());
+        }
+        Ok(updated)
+    }
+
+    pub async fn duplicate_profile(
+        &self,
+        id: &str,
+        new_name: Option<String>,
+    ) -> Result<ControlProfile, String> {
+        let dup = self
+            .profiles
+            .lock()
+            .await
+            .duplicate_profile(id, new_name)?;
+        self.select_profile(&dup.id).await?;
+        Ok(dup)
+    }
+
     pub async fn restore_default_profile(&self) -> Result<ControlProfile, String> {
         let restored = self.profiles.lock().await.restore_defaults()?;
         self.select_profile(&restored.id).await?;
@@ -183,9 +217,7 @@ impl InputCaptureManager {
         let eng = self.engine.lock().await;
         st.active_pointers = eng.active_pointer_count();
         st.active_keys = eng.active_trigger_codes();
-        st.mirror_window_focused = mirror_status
-            .pid
-            .is_some_and(win32_hooks::is_pid_foreground);
+        st.mirror_window_focused = st.active && win32_hooks::is_pid_foreground(std::process::id());
         st.clone()
     }
 
@@ -341,6 +373,45 @@ impl InputCaptureManager {
     pub async fn release_all_inputs(&self) {
         let mut eng = self.engine.lock().await;
         eng.release_all(self.sink.as_ref()).await;
+    }
+
+    /// Injects a normalized pointer down/move/up event directly from the embedded Android viewer canvas.
+    pub async fn inject_direct_touch(
+        &self,
+        norm_x: f64,
+        norm_y: f64,
+        action: &str,
+    ) -> Result<(), String> {
+        use crate::input::scrcpy_control::{
+            ControlSink, TouchDeliveryPacket, MOTION_ACTION_DOWN, MOTION_ACTION_MOVE,
+            MOTION_ACTION_UP,
+        };
+        if !self.sink.is_connected().await {
+            return Err("Control channel is not connected yet.".to_string());
+        }
+        let motion_action = match action {
+            "down" => MOTION_ACTION_DOWN,
+            "move" => MOTION_ACTION_MOVE,
+            "up" => MOTION_ACTION_UP,
+            other => return Err(format!("Invalid direct touch action `{other}`")),
+        };
+        let point = {
+            let eng = self.engine.lock().await;
+            eng.translator().normalized_to_device(norm_x, norm_y)?
+        };
+        let pressure = if motion_action == MOTION_ACTION_UP {
+            0
+        } else {
+            u16::MAX
+        };
+        self.sink
+            .send_touch(TouchDeliveryPacket {
+                action: motion_action,
+                pointer_id: 999,
+                point,
+                pressure,
+            })
+            .await
     }
 
     pub async fn sync_orientation(&self, orientation: &str) {

@@ -27,7 +27,7 @@ cd apps/android
 
 ---
 
-## 2. Phase 5 Verification Matrix (2026-11-27)
+## 2. UX Revamp & Release Verification Matrix (2026-11-27)
 
 > **Hardware Notice**: No physical Android handset was connected over USB or Wi-Fi during this verification run, and the build host has `~31.4 GiB` (`32,923,712 KiB`) system RAM rather than a physical `4 GB` RAM laptop. Unit, emulator, packaging, and physical-hardware statuses are separated below.
 
@@ -35,13 +35,13 @@ cd apps/android
 | --- | --- | --- | --- |
 | Core Shared Types | `tsc --noEmit` in `core/shared-types` | **PASS** (Unit/Typecheck) | Exit `0` |
 | Core Protocol (TS) | `node --test src/protocol.test.ts` | **PASS** (Unit/Mock TCP) | `5/5` passed (encoding, invalid frames, pairing lockouts, expiry, reconnect) |
-| Core Protocol (Rust) | `cargo test` in `core/bridge-protocol/rust` | **PASS** (Unit) | `3/3` passed |
-| Desktop React Build | `tsc --noEmit && vite build` | **PASS** (Build) | `dist/` built cleanly (`306.66 kB` JS, `9.69 kB` CSS) |
-| Desktop Rust Suite | `cargo test` in `apps/desktop/src-tauri` | **PASS** (Unit) | `31 passed; 0 failed; 2 ignored` (includes SQLite v0->v2 migration preserving profiles/devices, settings persistence, and corrupt-DB recovery) |
-| Live Emulator Mirror & Input | `cargo test -- --ignored --nocapture` on `Medium_Phone` AVD | **PASS** (Emulator Tested) | `2 passed; 0 failed`: multi-touch control delivery (`1080x2400`) + portrait (`396x881`), landscape (`880x396`), `720p/60FPS`, fullscreen, clean shutdown |
-| Android Companion Tests & Signed APK | `.\gradlew.bat testDebugUnitTest assembleDebug assembleRelease` + `apksigner verify` + `adb install` on `Medium_Phone` | **PASS** (Unit + Emulator Tested) | `BUILD SUCCESSFUL`; APK signed cleanly (`10,683,534` bytes), clean install & `MainActivity` launch verified (`versionCode=1`, `versionName=0.1.0`) |
-| Windows MSI & NSIS Installers | `npm run tauri build` + `msiexec /a` unpack + NSIS `/S` install, launch, SQLite creation, & DB preservation check | **PASS** (Desktop Release Tested) | MSI (`26,238,976` B) unpacks EXE + `scrcpy/*` + `LICENSE.txt` + signed `droidbridge-mobile.apk`; NSIS (`22,169,220` B) installs, creates `%LOCALAPPDATA%\DroidBridge\droidbridge.db`, and preserves DB on uninstall |
-| Performance Profiling | Windows 11 x64 live sampling (`Medium_Phone`) | **PASS** (Measured) | Idle `droidbridge-desktop.exe` `0.02%` CPU, `41.18 MiB` WS (`8.77 MiB` Priv) + WebView2 `377.14 MiB` WS (`177.29 MiB` Priv); `scrcpy.exe` `85.57 MiB` WS (`74.49 MiB` Priv) |
+| Core Protocol (Rust) | `cargo test -j 1` in `core/bridge-protocol/rust` | **PASS** (Unit) | `3/3` passed |
+| Desktop React Build | `tsc --noEmit && vite build` | **PASS** (Build) | `dist/` built cleanly (`325.90 kB` JS, `11.97 kB` CSS) |
+| Desktop Rust Suite | `cargo test --lib -j 1` in `apps/desktop/src-tauri` | **PASS** (Unit) | `33 passed; 0 failed; 3 ignored` (includes `video_decoder` scrcpy header & dynamic `[0x80000000 \| w \| h]` resize parser, SQLite v0->v2 migration, profile CRUD, and wireless recovery) |
+| Live Emulator Streaming & Control | `cargo test --lib -j 1 -- --ignored --nocapture` (`live_acceptance_sustained_streaming_and_connection`, `live_adb_streaming_orientation_fullscreen_and_disconnect`, `live_adb_scrcpy_control_delivery_multitouch_and_cleanup`) | **PASS** (Emulator + Continuous Streaming Tested) | `124s` continuous stream (`62s` portrait `576x1280`: `602` pkts, `602` dec, `0` black, `591` WS frames, `9.71` avg FPS [`2..18`], `13` coalesced drops, `0` interruptions; `62s` landscape `1280x576`: `744` pkts, `743` dec, `0` black, `729` WS frames, `11.98` avg FPS [`6..19`], `14` coalesced drops, `0` interruptions; `0` WS errors); Connect Phone auto-install + `--ez auto_start true` + live PIN pairing (`ping=24ms`); multi-touch control + clean stop/reconnect (`adb forward --list` & `adb reverse --list` empty) |
+| Clean-Install WebView2 Embedded Viewer | Silent NSIS install (`DroidBridge-Setup.exe /S`) + CDP live UI verification on `Medium_Phone` | **PASS** (Clean-Install + Emulator Tested) | Clean install (`exit 0`), live pairing (`279663`), `EmbeddedPhoneScreen` WebGL2 `<canvas>` (`576x1280` -> `1280x576` landscape, `60/121` non-black grid points across `11` color buckets, `94` pkts / `93` decoded / `93` visible / `81` WebGL2 frames), direct pointer swipe & key dispatch, `0` external `scrcpy.exe`, `droidbridge.db` preserved on uninstall (`Note`: forced kill after 10s CDP wait on `CloseMainWindow` left active tunnels behind when killed abnormally) |
+| Active Streaming & Idle Footprint | Clean-installed `droidbridge-desktop.exe` + WebView2 live sampling (`Medium_Phone`) | **PASS** (Measured) | Idle: desktop `41.41 MiB` WS (`9.65 MiB` Priv) + WebView2 `128.29 MiB` WS (`36.75 MiB` Priv). Active Embedded Stream + FFmpeg Decode + WebGL2: desktop `50.30 MiB` WS (`18.75 MiB` Priv, `0.21%` CPU) + WebView2 `139.45 MiB` WS (`40.00 MiB` Priv, `0.14%` CPU) |
+| Windows MSI, NSIS & ZIP Integrity | `npm run tauri build`, `msiexec /a` unpack, SHA-256 verification, & ZIP round-trip | **PASS** (Desktop Release Tested) | MSI (`25.13 MiB`) & NSIS (`21.21 MiB`) match `finalRelease/` SHA-256 hashes identically; MSI unpacks EXE (`14,325,248` B), FFmpeg DLLs (`avcodec-63.dll`, `avutil-61.dll`), `scrcpy-server`, `adb.exe`, and signed `droidbridge-mobile.apk` (`10,683,534` B); ZIP extracted all `14` files cleanly |
 | Physical Android Device (USB + Wi-Fi + 4 GB PC) | Real phone + low-RAM PC hardware | **NOT RUN** | **Outstanding — requires physical Android device(s) and a 4 GB RAM Windows 10/11 PC.** |
 
 ---

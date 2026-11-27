@@ -123,8 +123,12 @@ impl Default for DesktopSettings {
 #[serde(rename_all = "snake_case")]
 pub enum MirrorPhase {
     Idle,
+    Discovering,
+    Connecting,
     Starting,
+    ReceivingVideo,
     Streaming,
+    Reconnecting,
     Stopping,
     Error,
 }
@@ -161,6 +165,35 @@ pub struct MirrorEnvironmentStatus {
     pub error: Option<String>,
 }
 
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct PipelineMetrics {
+    pub bytes_received: u64,
+    pub bitrate_kbps: u64,
+    pub avg_packet_interval_us: u64,
+    pub max_packet_interval_us: u64,
+    pub packet_delays_over_100ms: u64,
+    pub packets_submitted: u64,
+    pub avg_decode_us: u64,
+    pub max_decode_us: u64,
+    pub decoder_errors: u64,
+    pub resolution_changes: u64,
+    pub last_reset_duration_us: u64,
+    pub ws_frames_serialized: u64,
+    pub ws_frames_sent: u64,
+    pub ws_bytes_sent: u64,
+    pub ws_coalesced_frames: u64,
+    pub ws_errors: u64,
+    pub ws_queue_depth: u64,
+    pub avg_ws_send_us: u64,
+    pub max_ws_send_us: u64,
+    pub avg_frame_interval_us: u64,
+    pub p50_frame_interval_us: u64,
+    pub p95_frame_interval_us: u64,
+    pub max_frame_interval_us: u64,
+    pub last_orientation_transition_us: u64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct MirrorSessionInfo {
@@ -177,6 +210,20 @@ pub struct MirrorSessionInfo {
     pub started_at_ms: Option<u64>,
     pub last_error: Option<String>,
     pub recent_logs: Vec<String>,
+    #[serde(default)]
+    pub ws_port: Option<u16>,
+    #[serde(default)]
+    pub packets_received: u64,
+    #[serde(default)]
+    pub frames_decoded: u64,
+    #[serde(default)]
+    pub non_black_frames: u64,
+    #[serde(default)]
+    pub decoder_name: Option<String>,
+    #[serde(default)]
+    pub diagnostic_reason: Option<String>,
+    #[serde(default)]
+    pub pipeline_metrics: PipelineMetrics,
 }
 
 impl Default for MirrorSessionInfo {
@@ -195,6 +242,13 @@ impl Default for MirrorSessionInfo {
             started_at_ms: None,
             last_error: None,
             recent_logs: Vec::new(),
+            ws_port: None,
+            packets_received: 0,
+            frames_decoded: 0,
+            non_black_frames: 0,
+            decoder_name: None,
+            diagnostic_reason: None,
+            pipeline_metrics: PipelineMetrics::default(),
         }
     }
 }

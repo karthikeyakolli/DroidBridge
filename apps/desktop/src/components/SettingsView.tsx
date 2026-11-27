@@ -6,6 +6,7 @@ interface SettingsViewProps {
   settings: DesktopSettings;
   busy: boolean;
   onSave: (next: DesktopSettings) => void;
+  onOpenDiagnostics?: () => void;
 }
 
 const DEFAULT_SETTINGS: DesktopSettings = {
@@ -18,7 +19,12 @@ const DEFAULT_SETTINGS: DesktopSettings = {
   scrcpyPathOverride: null,
 };
 
-export function SettingsView({ settings, busy, onSave }: SettingsViewProps) {
+export function SettingsView({
+  settings,
+  busy,
+  onSave,
+  onOpenDiagnostics,
+}: SettingsViewProps) {
   const [form, setForm] = useState<DesktopSettings>(settings);
   const [savedNotice, setSavedNotice] = useState(false);
 
@@ -244,6 +250,13 @@ export function SettingsView({ settings, busy, onSave }: SettingsViewProps) {
           </div>
           <span className="badge ok">USB &amp; Wi-Fi Ready</span>
         </div>
+        {onOpenDiagnostics && (
+          <div style={{ marginBottom: 14 }}>
+            <button type="button" className="btn" onClick={onOpenDiagnostics}>
+              Open Advanced Diagnostics
+            </button>
+          </div>
+        )}
         <div className="kv-grid">
           <div className="kv-item">
             <div className="kv-label">Wire Protocol</div>

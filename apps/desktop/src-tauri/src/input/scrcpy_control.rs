@@ -461,12 +461,17 @@ impl ScrcpyControlClient {
                 guard.serial.take(),
                 guard.local_port.take(),
             ) {
-                let _ = std::process::Command::new(adb)
-                    .args(["-s", &ser, "forward", "--remove", &format!("tcp:{port}")])
+                let mut cmd = std::process::Command::new(adb);
+                cmd.args(["-s", &ser, "forward", "--remove", &format!("tcp:{port}")])
                     .stdin(Stdio::null())
                     .stdout(Stdio::null())
-                    .stderr(Stdio::null())
-                    .status();
+                    .stderr(Stdio::null());
+                #[cfg(windows)]
+                {
+                    use std::os::windows::process::CommandExt;
+                    cmd.creation_flags(0x0800_0000);
+                }
+                let _ = cmd.status();
             }
         }
     }

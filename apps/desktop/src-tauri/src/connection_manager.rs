@@ -158,6 +158,85 @@ impl<R: CommandRunner> ConnectionState<R> {
         }
     }
 
+    /// User-friendly one-click connect: checks authorization, auto-installs bundled companion if missing,
+    /// forwards loopback port, auto-launches DroidBridge Mobile (`auto_start=true`) if not yet listening,
+    /// and completes the HELLO handshake ready for 6-digit PIN entry.
+    pub async fn smart_connect_device(
+        &self,
+        serial: String,
+    ) -> Result<ConnectionSessionInfo, String> {
+        let settings = self.get_settings().await;
+        let devices = self.adb.list_devices(&settings).await?;
+        let target = devices
+            .iter()
+            .find(|d| d.serial == serial)
+            .ok_or_else(|| {
+                if devices.is_empty() {
+                    "No Android phone found. Plug in your phone with a USB cable or connect over Wi-Fi first."
+                        .to_string()
+                } else {
+                    "The selected phone is no longer available. Refresh devices and try again."
+                        .to_string()
+                }
+            })?;
+
+        match target.state {
+            crate::models::AdbDeviceState::Device => {}
+            crate::models::AdbDeviceState::Unauthorized => {
+                return Err(
+                    "Unlock your phone screen and tap \"Allow\" on the USB debugging popup."
+                        .to_string(),
+                );
+            }
+            crate::models::AdbDeviceState::Offline => {
+                return Err(
+                    "Phone connection looks offline. Unplug and reconnect the cable or Wi-Fi connection."
+                        .to_string(),
+                );
+            }
+            _ => {
+                return Err(format!(
+                    "Phone is currently in `{:?}` mode and cannot connect yet.",
+                    target.state
+                ));
+            }
+        }
+
+        if !target.companion_installed {
+            let apk = crate::adb::detect_bundled_apk(settings.companion_apk_path_override.as_deref())
+                .ok_or_else(|| {
+                    "DroidBridge Mobile app installer is missing. Check Companion APK path in Settings."
+                        .to_string()
+                })?;
+            self.adb.install_companion(&settings, &serial, &apk).await?;
+        }
+
+        match self.begin_usb_connection(serial.clone()).await {
+            Ok(session) => return Ok(session),
+            Err(_) => {
+                // Auto-launch companion with auto_start=true and wait briefly for listener startup
+                self.adb
+                    .launch_companion_with_options(&settings, &serial, true)
+                    .await?;
+            }
+        }
+
+        for attempt in 0..10 {
+            tokio::time::sleep(std::time::Duration::from_millis(450)).await;
+            match self.begin_usb_connection(serial.clone()).await {
+                Ok(session) => return Ok(session),
+                Err(err) if attempt == 9 => {
+                    return Err(format!(
+                        "Opened DroidBridge Mobile on your phone, but the link did not respond yet ({err})."
+                    ));
+                }
+                Err(_) => continue,
+            }
+        }
+
+        unreachable!()
+    }
+
     pub async fn begin_direct_connection(
         &self,
         host: String,

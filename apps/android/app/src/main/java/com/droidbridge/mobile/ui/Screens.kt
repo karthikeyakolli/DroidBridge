@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BatteryChargingFull
@@ -21,6 +20,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Usb
+import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -28,19 +28,13 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.droidbridge.mobile.protocol.ProtocolConstants
@@ -72,7 +66,7 @@ fun WelcomeScreen(onContinue: () -> Unit) {
                         tint = MaterialTheme.colorScheme.onPrimaryContainer,
                     )
                     Text(
-                        text = "DroidBridge Mobile · Phase 1",
+                        text = "DroidBridge Mobile",
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                         style = MaterialTheme.typography.labelLarge,
                     )
@@ -80,13 +74,13 @@ fun WelcomeScreen(onContinue: () -> Unit) {
             }
 
             Text(
-                text = "Trusted USB Device Link for Windows",
+                text = "Link Your Phone to Windows",
                 style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.Bold,
             )
 
             Text(
-                text = "Connect your Android phone directly to DroidBridge on Windows over ADB without cloud accounts or background services.",
+                text = "Play and interact with your phone on your Windows PC over USB or Wi-Fi with zero cloud accounts.",
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -100,13 +94,13 @@ fun WelcomeScreen(onContinue: () -> Unit) {
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Text(
-                        text = "How Pairing Works",
+                        text = "Quick Setup",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                     )
-                    InstructionRow("1", "Connect your phone to Windows via USB with USB Debugging enabled.")
-                    InstructionRow("2", "Start a temporary local session on 127.0.0.1:${ProtocolConstants.DEFAULT_COMPANION_PORT}.")
-                    InstructionRow("3", "Enter the 6-digit ephemeral pairing code on DroidBridge Desktop.")
+                    InstructionRow("1", "Plug your phone into Windows via USB (or connect to the same Wi-Fi).")
+                    InstructionRow("2", "Tap Allow if Windows asks for debugging permission.")
+                    InstructionRow("3", "Enter the 6-digit pairing code shown here inside DroidBridge on your PC.")
                 }
             }
         }
@@ -119,7 +113,7 @@ fun WelcomeScreen(onContinue: () -> Unit) {
                 .fillMaxWidth()
                 .height(50.dp),
         ) {
-            Text("Continue to Device Link")
+            Text("Ready to Connect")
         }
     }
 }
@@ -186,7 +180,7 @@ fun DeviceConnectionScreen(
             }
         }
 
-        if (isActive && state.pairingCode != null) {
+        if (isActive && state.pairingCode != null && state.status != CompanionSessionStatus.CONNECTED) {
             Card(
                 colors = CardDefaults.cardColors(
                     containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
@@ -203,14 +197,13 @@ fun DeviceConnectionScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "Ephemeral Pairing Code",
+                            text = "Your Pairing Code",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
                         )
                         Text(
-                            text = "${state.remainingSeconds}s TTL",
+                            text = "Expires in ${state.remainingSeconds}s",
                             style = MaterialTheme.typography.labelLarge,
-                            fontFamily = FontFamily.Monospace,
                             color = MaterialTheme.colorScheme.tertiary,
                         )
                     }
@@ -222,7 +215,7 @@ fun DeviceConnectionScreen(
                         letterSpacing = 4.sp,
                     )
                     Text(
-                        text = "Enter this code on DroidBridge Desktop. Remaining attempts: ${state.remainingAuthAttempts}",
+                        text = "Type this 6-digit code in DroidBridge Desktop on your PC.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -232,7 +225,7 @@ fun DeviceConnectionScreen(
                     ) {
                         Icon(Icons.Default.Refresh, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
-                        Text("Regenerate Code")
+                        Text("New Code")
                     }
                 }
             }
@@ -252,7 +245,7 @@ fun DeviceConnectionScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "This Android Device",
+                        text = "This Phone",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                     )
@@ -260,42 +253,18 @@ fun DeviceConnectionScreen(
                         Text("Refresh")
                     }
                 }
-                KeyValueRow("Model", telemetry?.deviceName ?: "Android")
-                KeyValueRow("Android OS", "${telemetry?.androidVersion ?: "-"} (API ${telemetry?.sdkInt ?: "-"})")
+                KeyValueRow("Phone", telemetry?.deviceName ?: "Android")
+                KeyValueRow(
+                    "Connection",
+                    if (state.transportMode == "wifi-adb") "Wi-Fi" else "USB Cable",
+                )
                 KeyValueRow(
                     "Battery",
                     telemetry?.let {
-                        "${it.battery.levelPercent}% (${if (it.battery.isCharging) "Charging · ${it.battery.chargeSource}" else "Discharging"})"
+                        "${it.battery.levelPercent}% (${if (it.battery.isCharging) "Charging" else "On Battery"})"
                     } ?: "-",
                 )
-                KeyValueRow("Orientation", telemetry?.orientation ?: "-")
-                KeyValueRow("Local Endpoint", "127.0.0.1:${state.port}")
-                KeyValueRow("Local Wi-Fi IP", state.localWifiIp ?: "Not connected")
-            }
-        }
-
-        Card(
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    text = "Wireless Setup Guidance",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Text(
-                    text = if (state.supportsNativeWirelessDebugging) {
-                        "Android 11+ detected: Enable Developer Options -> Wireless Debugging, then pair using the 6-digit Wireless Debugging pairing code and port on DroidBridge Desktop. Companion still listens safely on 127.0.0.1:${state.port} via ADB forward."
-                    } else {
-                        "Android 10 or older detected: Connect once via USB first and use DroidBridge Desktop's Legacy Wi-Fi Bootstrap option (adb tcpip 5555) if supported by your device."
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                KeyValueRow("Screen", telemetry?.orientation ?: "-")
             }
         }
 
@@ -308,7 +277,7 @@ fun DeviceConnectionScreen(
             ) {
                 Icon(Icons.Default.PlayArrow, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
-                Text("Start Companion Session")
+                Text("Start Companion Link")
             }
         } else {
             Button(
@@ -323,7 +292,7 @@ fun DeviceConnectionScreen(
             ) {
                 Icon(Icons.Default.Stop, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
-                Text("Stop Companion Session")
+                Text("Disconnect from PC")
             }
         }
     }
@@ -353,27 +322,37 @@ fun ActiveSessionScreen(
                 modifier = Modifier.padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text(
-                    text = "Desktop Link Details",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                KeyValueRow("Connected PC", state.connectedPcName ?: "Waiting for authentication")
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = if (state.transportMode == "wifi-adb") {
+                            Icons.Default.Wifi
+                        } else {
+                            Icons.Default.Usb
+                        },
+                        contentDescription = null,
+                    )
+                    Text(
+                        text = "PC Session",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                KeyValueRow("Connected PC", state.connectedPcName ?: "Waiting for PC")
                 KeyValueRow(
-                    "Transport",
-                    if (state.transportMode == "wifi-adb") "Wi-Fi (Wireless ADB)" else "USB (ADB)",
+                    "Connection Mode",
+                    if (state.transportMode == "wifi-adb") "Wi-Fi" else "USB Cable",
                 )
                 KeyValueRow(
-                    "Screen Mirroring",
-                    if (state.mirrorActive) "Active" else "Inactive",
+                    "Screen Streaming",
+                    if (state.mirrorActive) "Live on PC" else "Idle",
                 )
                 KeyValueRow(
-                    "Input Control",
-                    if (state.controlActive) "Active" else "Inactive",
+                    "PC Controls",
+                    if (state.controlActive) "Active" else "Standby",
                 )
-                KeyValueRow("Session ID", state.sessionId?.take(18) ?: "None")
-                KeyValueRow("Listener", "127.0.0.1:${state.port}")
-                KeyValueRow("Protocol", "NDJSON v${ProtocolConstants.PROTOCOL_VERSION}")
             }
         }
 
@@ -396,7 +375,7 @@ fun ActiveSessionScreen(
                     ) {
                         Icon(Icons.Default.BatteryChargingFull, contentDescription = null)
                         Text(
-                            text = "Device Telemetry",
+                            text = "Battery & Display",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
                         )
@@ -405,11 +384,11 @@ fun ActiveSessionScreen(
                         Text("Update")
                     }
                 }
-                KeyValueRow("Battery", telemetry?.let { "${it.battery.levelPercent}%" } ?: "-")
+                KeyValueRow("Battery Level", telemetry?.let { "${it.battery.levelPercent}%" } ?: "-")
                 KeyValueRow(
-                    "Power Source",
+                    "Power",
                     telemetry?.let {
-                        if (it.battery.isCharging) "Charging (${it.battery.chargeSource})" else "Battery"
+                        if (it.battery.isCharging) "Charging" else "Battery"
                     } ?: "-",
                 )
                 KeyValueRow("Orientation", telemetry?.orientation ?: "-")
@@ -429,14 +408,17 @@ fun ActiveSessionScreen(
             ) {
                 Icon(Icons.Default.Stop, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
-                Text("Disconnect & Stop Session")
+                Text("Disconnect")
             }
         }
     }
 }
 
 @Composable
-fun DiagnosticsScreen(state: CompanionUiState) {
+fun HelpAndDetailsScreen(
+    state: CompanionUiState,
+    onOpenWelcome: () -> Unit,
+) {
     val telemetry = state.latestTelemetry
     Column(
         modifier = Modifier
@@ -454,120 +436,22 @@ fun DiagnosticsScreen(state: CompanionUiState) {
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    text = "Bridge Diagnostics",
+                    text = "Quick Troubleshooting",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                 )
-                KeyValueRow("Session State", state.status.name)
-                KeyValueRow("Loopback Socket", "127.0.0.1:${state.port}")
-                KeyValueRow("Active TCP Clients", state.activeClientCount.toString())
-                KeyValueRow("Failed Auth Attempts", "${state.failedAuthAttempts} / ${ProtocolConstants.MAX_AUTH_ATTEMPTS}")
-                KeyValueRow("Companion Version", telemetry?.companionVersion ?: "-")
-                KeyValueRow(
-                    "Transport Mode",
-                    if (state.transportMode == "wifi-adb") "Wi-Fi ADB Forward" else "USB ADB Forward",
-                )
-                KeyValueRow("Mirroring Session", if (state.mirrorActive) "Active" else "Stopped")
-                KeyValueRow("Control Session", if (state.controlActive) "Active" else "Stopped")
-                KeyValueRow("Local Wi-Fi IP", state.localWifiIp ?: "Unavailable")
-                KeyValueRow(
-                    "Wireless Mode",
-                    if (state.supportsNativeWirelessDebugging) "Android 11+ Native" else "Legacy USB Bootstrap",
-                )
-            }
-        }
-
-        Card(
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
                 Text(
-                    text = "Recent Session Events",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
+                    text = "• USB not detected? Use a data cable and turn on USB debugging in Developer options.\n" +
+                        "• Using Wi-Fi? Connect phone and PC to the same Wi-Fi network (Android 11+ supports Wireless debugging).\n" +
+                        "• Touch controls ignored? Keep DroidBridge Desktop focused and check USB debugging (Security settings) if prompted on your phone.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                if (state.eventLog.isEmpty()) {
-                    Text(
-                        text = "No events recorded yet. Start a companion session to accept USB-forwarded connections.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                } else {
-                    state.eventLog.asReversed().forEach { entry ->
-                        Text(
-                            text = "• $entry",
-                            style = MaterialTheme.typography.bodySmall,
-                            fontFamily = FontFamily.Monospace,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun SettingsScreen(
-    state: CompanionUiState,
-    onUpdatePort: (Int) -> Unit,
-    onOpenWelcome: () -> Unit,
-) {
-    var portInput by remember(state.port) { mutableStateOf(state.port.toString()) }
-    val canEditPort = state.status == CompanionSessionStatus.IDLE ||
-        state.status == CompanionSessionStatus.ERROR
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        Card(
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Text(
-                    text = "Companion Listener Settings",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                OutlinedTextField(
-                    value = portInput,
-                    onValueChange = { portInput = it.filter(Char::isDigit).take(5) },
-                    label = { Text("Loopback TCP Port (127.0.0.1)") },
-                    enabled = canEditPort,
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Button(
-                    onClick = {
-                        val parsed = portInput.toIntOrNull()
-                        if (parsed != null && parsed in 1024..65535) {
-                            onUpdatePort(parsed)
-                        }
-                    },
-                    enabled = canEditPort,
+                OutlinedButton(
+                    onClick = onOpenWelcome,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text("Apply Port")
-                }
-                if (!canEditPort) {
-                    Text(
-                        text = "Stop the active session before changing the listening port.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    Text("View Setup Guide")
                 }
             }
         }
@@ -586,24 +470,20 @@ fun SettingsScreen(
                 ) {
                     Icon(Icons.Default.Security, contentDescription = null)
                     Text(
-                        text = "Security & Lifecycle Policy",
+                        text = "Privacy & Connection Info",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                     )
                 }
                 Text(
-                    text = "• Loopback-only binding (127.0.0.1) reachable only via ADB USB forwarding.\n" +
-                        "• Pairing codes exist strictly in RAM and expire after ${ProtocolConstants.PAIRING_CODE_TTL_SECONDS}s.\n" +
-                        "• Keep DroidBridge Mobile open while a Phase 1 session is active.",
+                    text = "• Direct local PC bridge only — zero cloud uploads or background accounts.\n" +
+                        "• Pairing PINs stay in memory only and expire after ${ProtocolConstants.PAIRING_CODE_TTL_SECONDS}s.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                OutlinedButton(
-                    onClick = onOpenWelcome,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text("View Onboarding Guide")
-                }
+                KeyValueRow("Status", state.status.name)
+                KeyValueRow("Android OS", telemetry?.let { "${it.androidVersion} (API ${it.sdkInt})" } ?: "-")
+                KeyValueRow("App Version", telemetry?.companionVersion ?: "-")
             }
         }
     }
@@ -613,28 +493,28 @@ fun SettingsScreen(
 private fun StatusBannerCard(state: CompanionUiState) {
     val (title, subtitle, accentColor) = when (state.status) {
         CompanionSessionStatus.IDLE -> Triple(
-            "Session Stopped",
-            "Tap Start Companion Session to listen on 127.0.0.1:${state.port}.",
+            "Not Connected",
+            "Tap Start Companion Link below or connect directly from DroidBridge on your PC.",
             MaterialTheme.colorScheme.onSurfaceVariant,
         )
         CompanionSessionStatus.LISTENING -> Triple(
-            "Waiting for Desktop",
-            "Listening on 127.0.0.1:${state.port} via ADB USB forward.",
+            "Ready for Your PC",
+            "Enter the 6-digit code in DroidBridge Desktop to link.",
             MaterialTheme.colorScheme.tertiary,
         )
         CompanionSessionStatus.CONNECTED -> Triple(
             "Connected to ${state.connectedPcName ?: "Windows PC"}",
-            "Authenticated local Device Link active.",
+            if (state.mirrorActive) "Screen streaming live to your PC." else "Phone link active and ready.",
             MaterialTheme.colorScheme.secondary,
         )
         CompanionSessionStatus.LOCKED -> Triple(
             "Pairing Locked",
-            "Too many failed pairing attempts. Regenerate the pairing code.",
+            "Too many wrong codes. Tap New Code to try again.",
             MaterialTheme.colorScheme.error,
         )
         CompanionSessionStatus.ERROR -> Triple(
-            "Listener Error",
-            state.lastError ?: "Unable to start local listener.",
+            "Connection Issue",
+            state.lastError ?: "Could not start local link.",
             MaterialTheme.colorScheme.error,
         )
     }
@@ -689,7 +569,6 @@ private fun KeyValueRow(label: String, value: String) {
             text = value,
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = FontWeight.Medium,
-            fontFamily = FontFamily.Monospace,
         )
     }
 }

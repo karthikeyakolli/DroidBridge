@@ -332,34 +332,22 @@ impl<R: CommandRunner> AdbManager<R> {
     }
 
     async fn query_companion_status(&self, adb: &str, serial: &str) -> (bool, Option<String>) {
-        let pm_args = vec![
+        let shell_cmd = format!(
+            "pm path {COMPANION_PACKAGE_ID} && dumpsys package {COMPANION_PACKAGE_ID}"
+        );
+        let args = vec![
             "-s".to_string(),
             serial.to_string(),
             "shell".to_string(),
-            "pm".to_string(),
-            "path".to_string(),
-            COMPANION_PACKAGE_ID.to_string(),
+            shell_cmd,
         ];
-        let Ok(pm_out) = self.runner.run(adb, &pm_args).await else {
+        let Ok(out) = self.runner.run(adb, &args).await else {
             return (false, None);
         };
-        if !pm_out.success || !pm_out.stdout.contains("package:") {
+        if !out.success || !out.stdout.contains("package:") {
             return (false, None);
         }
-
-        let dump_args = vec![
-            "-s".to_string(),
-            serial.to_string(),
-            "shell".to_string(),
-            "dumpsys".to_string(),
-            "package".to_string(),
-            COMPANION_PACKAGE_ID.to_string(),
-        ];
-        let version = match self.runner.run(adb, &dump_args).await {
-            Ok(out) if out.success => parse_version_name(&out.stdout),
-            _ => None,
-        };
-        (true, version)
+        (true, parse_version_name(&out.stdout))
     }
 
     pub async fn install_companion(
@@ -401,9 +389,18 @@ impl<R: CommandRunner> AdbManager<R> {
         settings: &DesktopSettings,
         serial: &str,
     ) -> Result<String, String> {
+        self.launch_companion_with_options(settings, serial, false).await
+    }
+
+    pub async fn launch_companion_with_options(
+        &self,
+        settings: &DesktopSettings,
+        serial: &str,
+        auto_start: bool,
+    ) -> Result<String, String> {
         let adb = self.require_adb_path(settings)?;
         let component = format!("{COMPANION_PACKAGE_ID}/{COMPANION_MAIN_ACTIVITY}");
-        let args = vec![
+        let mut args = vec![
             "-s".to_string(),
             serial.to_string(),
             "shell".to_string(),
@@ -412,6 +409,11 @@ impl<R: CommandRunner> AdbManager<R> {
             "-n".to_string(),
             component,
         ];
+        if auto_start {
+            args.push("--ez".to_string());
+            args.push("auto_start".to_string());
+            args.push("true".to_string());
+        }
         let out = self.runner.run(&adb, &args).await?;
         if !out.success || out.stderr.contains("Error") || out.stdout.contains("Error") {
             let reason = if out.stderr.trim().is_empty() {
@@ -422,6 +424,29 @@ impl<R: CommandRunner> AdbManager<R> {
             return Err(format!("Failed to launch DroidBridge Mobile: {reason}"));
         }
         Ok(format!("Launched DroidBridge Mobile on {serial}."))
+    }
+
+    pub async fn wake_screen(
+        &self,
+        settings: &DesktopSettings,
+        serial: &str,
+    ) -> Result<(), String> {
+        let adb = self.require_adb_path(settings)?;
+        let _ = self
+            .runner
+            .run(
+                &adb,
+                &[
+                    "-s".to_string(),
+                    serial.to_string(),
+                    "shell".to_string(),
+                    "input".to_string(),
+                    "keyevent".to_string(),
+                    "224".to_string(),
+                ],
+            )
+            .await?;
+        Ok(())
     }
 
     pub async fn forward_port(

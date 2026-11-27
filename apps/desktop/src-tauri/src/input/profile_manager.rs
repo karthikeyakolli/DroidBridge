@@ -176,6 +176,51 @@ impl ControlProfileManager {
         self.store.list_profiles()
     }
 
+    pub fn rename_profile(
+        &self,
+        id: &str,
+        new_name: String,
+        target_app_id: Option<String>,
+    ) -> Result<ControlProfile, String> {
+        let mut existing = self
+            .store
+            .get_profile(id)?
+            .ok_or_else(|| format!("Control profile `{id}` not found."))?;
+        existing.name = new_name.trim().to_string();
+        if let Some(pkg) = target_app_id {
+            existing.target_app_id = Some(pkg.trim().to_string()).filter(|s| !s.is_empty());
+        }
+        existing.updated_at_ms = now_ms();
+        validate_profile(&existing)?;
+        self.store.save_profile(&existing)?;
+        Ok(existing)
+    }
+
+    pub fn duplicate_profile(&self, id: &str, new_name: Option<String>) -> Result<ControlProfile, String> {
+        let source = self
+            .store
+            .get_profile(id)?
+            .ok_or_else(|| format!("Control profile `{id}` not found."))?;
+        let ts = now_ms();
+        let copy = ControlProfile {
+            id: format!("profile-{}", Uuid::new_v4()),
+            name: new_name
+                .map(|n| n.trim().to_string())
+                .filter(|n| !n.is_empty())
+                .unwrap_or_else(|| format!("{} (Copy)", source.name)),
+            target_app_id: source.target_app_id,
+            reference_width: source.reference_width,
+            reference_height: source.reference_height,
+            profile_version: source.profile_version,
+            created_at_ms: ts,
+            updated_at_ms: ts,
+            bindings: source.bindings,
+        };
+        validate_profile(&copy)?;
+        self.store.save_profile(&copy)?;
+        Ok(copy)
+    }
+
     pub fn restore_defaults(&self) -> Result<ControlProfile, String> {
         self.store.restore_default_profile()
     }

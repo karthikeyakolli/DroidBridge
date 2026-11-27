@@ -4,6 +4,7 @@ pub mod connection_manager;
 pub mod input;
 pub mod mirror_manager;
 pub mod models;
+pub mod video_decoder;
 pub mod wireless_manager;
 
 use crate::adb::{detect_bundled_apk, SystemCommandRunner};
@@ -123,6 +124,23 @@ async fn begin_usb_connection(
     serial: String,
 ) -> Result<ConnectionSessionInfo, String> {
     match state.begin_usb_connection(serial.clone()).await {
+        Ok(session) => Ok(session),
+        Err(err) => {
+            input.stop_if_serial(&serial).await;
+            mirror.stop_if_serial(&serial).await;
+            Err(err)
+        }
+    }
+}
+
+#[tauri::command]
+async fn smart_connect_device(
+    state: State<'_, SharedConnectionState>,
+    mirror: State<'_, SharedMirrorManager>,
+    input: State<'_, SharedInputManager>,
+    serial: String,
+) -> Result<ConnectionSessionInfo, String> {
+    match state.smart_connect_device(serial.clone()).await {
         Ok(session) => Ok(session),
         Err(err) => {
             input.stop_if_serial(&serial).await;
@@ -306,6 +324,25 @@ async fn delete_control_profile(
 }
 
 #[tauri::command]
+async fn rename_control_profile(
+    input: State<'_, SharedInputManager>,
+    id: String,
+    new_name: String,
+    target_app_id: Option<String>,
+) -> Result<ControlProfile, String> {
+    input.rename_profile(&id, new_name, target_app_id).await
+}
+
+#[tauri::command]
+async fn duplicate_control_profile(
+    input: State<'_, SharedInputManager>,
+    id: String,
+    new_name: Option<String>,
+) -> Result<ControlProfile, String> {
+    input.duplicate_profile(&id, new_name).await
+}
+
+#[tauri::command]
 async fn restore_default_control_profile(
     input: State<'_, SharedInputManager>,
 ) -> Result<ControlProfile, String> {
@@ -393,6 +430,27 @@ async fn dispatch_input_event(
 async fn release_all_inputs(input: State<'_, SharedInputManager>) -> Result<(), String> {
     input.release_all_inputs().await;
     Ok(())
+}
+
+#[tauri::command]
+async fn inject_direct_touch(
+    input: State<'_, SharedInputManager>,
+    norm_x: f64,
+    norm_y: f64,
+    action: String,
+) -> Result<(), String> {
+    input.inject_direct_touch(norm_x, norm_y, &action).await
+}
+
+#[tauri::command]
+async fn auto_connect_known_wireless(
+    state: State<'_, SharedConnectionState>,
+    wireless: State<'_, SharedWirelessManager>,
+) -> Result<WirelessStateInfo, String> {
+    let settings = state.get_settings().await;
+    wireless
+        .auto_connect_known_wireless(&state.adb, &settings)
+        .await
 }
 
 #[tauri::command]
@@ -555,6 +613,7 @@ pub fn run() {
             install_companion,
             launch_companion,
             begin_usb_connection,
+            smart_connect_device,
             begin_direct_connection,
             submit_pairing_code,
             refresh_device_status,
@@ -573,6 +632,8 @@ pub fn run() {
             create_control_profile,
             save_control_profile,
             delete_control_profile,
+            rename_control_profile,
+            duplicate_control_profile,
             restore_default_control_profile,
             select_control_profile,
             export_control_profile,
@@ -583,6 +644,8 @@ pub fn run() {
             set_control_mode,
             dispatch_input_event,
             release_all_inputs,
+            inject_direct_touch,
+            auto_connect_known_wireless,
             get_wireless_state,
             set_selected_transport,
             discover_wireless_mdns,
@@ -597,13 +660,21 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building DroidBridge desktop application");
 
+    let exit_cleaned = Arc::new(std::sync::atomic::AtomicBool::new(false));
     app.run(move |_app_handle, event| {
-        if matches!(event, RunEvent::Exit | RunEvent::ExitRequested { .. }) {
+        if matches!(event, RunEvent::Exit | RunEvent::ExitRequested { .. })
+            && !exit_cleaned.swap(true, std::sync::atomic::Ordering::SeqCst)
+        {
             input_for_exit.stop_blocking_on_exit();
             mirror_for_exit.stop_blocking_on_exit();
-            let settings = tauri::async_runtime::block_on(state_for_exit.get_settings());
-            let _ = tauri::async_runtime::block_on(state_for_exit.disconnect_session());
-            let _ = tauri::async_runtime::block_on(wireless_for_exit.disconnect_wireless(&settings));
+            let _ = tauri::async_runtime::block_on(tokio::time::timeout(
+                std::time::Duration::from_millis(1200),
+                async {
+                    let settings = state_for_exit.get_settings().await;
+                    let _ = state_for_exit.disconnect_session().await;
+                    let _ = wireless_for_exit.disconnect_wireless(&settings).await;
+                },
+            ));
         }
     });
 }

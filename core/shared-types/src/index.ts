@@ -93,7 +93,16 @@ export interface DesktopSettings {
   scrcpyPathOverride: string | null;
 }
 
-export type MirrorPhase = "idle" | "starting" | "streaming" | "stopping" | "error";
+export type MirrorPhase =
+  | "idle"
+  | "discovering"
+  | "connecting"
+  | "starting"
+  | "receiving_video"
+  | "streaming"
+  | "reconnecting"
+  | "stopping"
+  | "error";
 
 export type MirrorResolutionPreset = 720 | 1080 | 1280 | 1600 | 1920 | 0;
 export type MirrorFpsPreset = 24 | 30 | 45 | 60;
@@ -116,6 +125,33 @@ export interface MirrorEnvironmentStatus {
   error: string | null;
 }
 
+export interface PipelineMetrics {
+  bytesReceived: number;
+  bitrateKbps: number;
+  avgPacketIntervalUs: number;
+  maxPacketIntervalUs: number;
+  packetDelaysOver100ms: number;
+  packetsSubmitted: number;
+  avgDecodeUs: number;
+  maxDecodeUs: number;
+  decoderErrors: number;
+  resolutionChanges: number;
+  lastResetDurationUs: number;
+  wsFramesSerialized: number;
+  wsFramesSent: number;
+  wsBytesSent: number;
+  wsCoalescedFrames: number;
+  wsErrors: number;
+  wsQueueDepth: number;
+  avgWsSendUs: number;
+  maxWsSendUs: number;
+  avgFrameIntervalUs: number;
+  p50FrameIntervalUs: number;
+  p95FrameIntervalUs: number;
+  maxFrameIntervalUs: number;
+  lastOrientationTransitionUs: number;
+}
+
 export interface MirrorSessionInfo {
   phase: MirrorPhase;
   deviceSerial: string | null;
@@ -130,6 +166,13 @@ export interface MirrorSessionInfo {
   startedAtMs: number | null;
   lastError: string | null;
   recentLogs: string[];
+  wsPort: number | null;
+  packetsReceived: number;
+  framesDecoded: number;
+  nonBlackFrames: number;
+  decoderName: string | null;
+  diagnosticReason: string | null;
+  pipelineMetrics?: PipelineMetrics;
 }
 
 export type ControlActionType = "tap" | "hold" | "directional" | "drag" | "key";

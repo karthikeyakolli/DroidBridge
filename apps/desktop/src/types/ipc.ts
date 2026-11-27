@@ -42,6 +42,10 @@ export const bridgeApi = {
     callBackend<string>("launch_companion", { serial }),
   beginUsbConnection: (serial: string) =>
     callBackend<ConnectionSessionInfo>("begin_usb_connection", { serial }),
+  smartConnectDevice: (serial: string) =>
+    callBackend<ConnectionSessionInfo>("smart_connect_device", { serial }),
+  autoConnectKnownWireless: () =>
+    callBackend<WirelessStateInfo>("auto_connect_known_wireless"),
   beginDirectConnection: (host: string, port: number) =>
     callBackend<ConnectionSessionInfo>("begin_direct_connection", { host, port }),
   submitPairingCode: (pairingCode: string) =>
@@ -83,6 +87,14 @@ export const bridgeApi = {
     callBackend<ControlProfile>("save_control_profile", { profile }),
   deleteControlProfile: (id: string) =>
     callBackend<ControlProfile[]>("delete_control_profile", { id }),
+  renameControlProfile: (id: string, newName: string, targetAppId: string | null) =>
+    callBackend<ControlProfile>("rename_control_profile", {
+      id,
+      newName,
+      targetAppId,
+    }),
+  duplicateControlProfile: (id: string, newName: string | null) =>
+    callBackend<ControlProfile>("duplicate_control_profile", { id, newName }),
   restoreDefaultControlProfile: () =>
     callBackend<ControlProfile>("restore_default_control_profile"),
   selectControlProfile: (id: string) =>
@@ -110,6 +122,8 @@ export const bridgeApi = {
       pressed,
     }),
   releaseAllInputs: () => callBackend<void>("release_all_inputs"),
+  injectDirectTouch: (normX: number, normY: number, action: "down" | "move" | "up") =>
+    callBackend<void>("inject_direct_touch", { normX, normY, action }),
   getWirelessState: () => callBackend<WirelessStateInfo>("get_wireless_state"),
   setSelectedTransport: (transport: "usb" | "wifi") =>
     callBackend<WirelessStateInfo>("set_selected_transport", { transport }),

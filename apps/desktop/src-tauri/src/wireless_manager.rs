@@ -439,6 +439,69 @@ impl<R: CommandRunner> WirelessManager<R> {
         self.connect_device(adb_mgr, settings, wlan_ip, port).await
     }
 
+    /// Gently discovers authorized wireless phones via mDNS or saved endpoints and connects if available.
+    /// Does not run endless retries or expose raw endpoints on failure.
+    pub async fn auto_connect_known_wireless(
+        &self,
+        adb_mgr: &AdbManager<R>,
+        settings: &DesktopSettings,
+    ) -> Result<WirelessStateInfo, String> {
+        {
+            let st = self.state.lock().await;
+            if st.phase == WirelessPhase::Connected && st.active_serial.is_some() {
+                return Ok(st.clone());
+            }
+        }
+
+        let devices = adb_mgr.list_devices(settings).await.unwrap_or_default();
+        if let Some(existing_wifi) = devices
+            .iter()
+            .find(|d| is_wireless_serial(&d.serial) && d.state == AdbDeviceState::Device)
+        {
+            let (host, port) = existing_wifi
+                .serial
+                .rsplit_once(':')
+                .and_then(|(h, p)| p.parse::<u16>().ok().map(|pn| (h.to_string(), pn)))
+                .unwrap_or_else(|| (existing_wifi.serial.clone(), 5555));
+            let mut st = self.state.lock().await;
+            st.phase = WirelessPhase::Connected;
+            st.active_serial = Some(existing_wifi.serial.clone());
+            st.active_host = Some(host);
+            st.active_port = Some(port);
+            st.last_error = None;
+            return Ok(st.clone());
+        }
+
+        if let Ok(mdns) = self.discover_mdns(settings).await {
+            if let Some(connect_svc) = mdns
+                .discovered_services
+                .into_iter()
+                .find(|s| !s.is_pairing_service)
+            {
+                if let Ok(connected) = self
+                    .connect_device(adb_mgr, settings, connect_svc.host, connect_svc.port)
+                    .await
+                {
+                    return Ok(connected);
+                }
+            }
+        }
+
+        if let Ok(known) = self.store.list_device_preferences() {
+            for kd in known {
+                if kd.preferred_transport == TransportKind::WifiAdb {
+                    if let (Some(h), Some(p)) = (kd.last_host, kd.last_port) {
+                        if let Ok(connected) = self.connect_device(adb_mgr, settings, h, p).await {
+                            return Ok(connected);
+                        }
+                    }
+                }
+            }
+        }
+
+        Ok(self.get_state().await)
+    }
+
     pub async fn disconnect_wireless(&self, settings: &DesktopSettings) -> Result<WirelessStateInfo, String> {
         let (endpoint, legacy_active) = {
             let st = self.state.lock().await;

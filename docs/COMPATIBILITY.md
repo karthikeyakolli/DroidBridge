@@ -6,9 +6,9 @@
 | --- | --- | --- |
 | Operating System | Windows 10 (64-bit, 1809+) / Windows 11 (64-bit) | Tested on Windows 11 Home 64-bit (`10.0.26300`). |
 | Architecture | `x64` (`x86_64`) | Both MSI and NSIS bundles target `x64`. |
-| Runtime | Microsoft Edge WebView2 Runtime | Bundled/bootstrapped automatically by Tauri NSIS/WiX installers if missing. |
-| RAM Target | 4 GB RAM minimum recommended | Measured idle+mirror+control private footprint ~`273 MiB` (`1280px` / `30 FPS` / `4M`); physical 4 GB laptop not yet benchmarked directly. |
-| Bundled Toolchain | `scrcpy v5.0.1` + `adb.exe 37.0.1-15733141` + `droidbridge-mobile.apk` | No external SDK installation required for standard users. |
+| Runtime | Microsoft Edge WebView2 Runtime (with WebGL2) | Bundled/bootstrapped automatically by Tauri NSIS/WiX installers if missing. Embedded video renders directly onto a WebGL2 YUV420p canvas. |
+| RAM Target | 4 GB RAM minimum recommended | Desktop `release` + WebView2 + in-process FFmpeg decode measured on `~31.4 GiB` Windows 11 x64 host; physical 4 GB laptop not yet benchmarked directly. |
+| Bundled Toolchain | `scrcpy v5.0.1` (`scrcpy-server`, FFmpeg `avcodec-63.dll` / `avutil-61.dll`, `adb.exe 37.0.1-15733141`) + `droidbridge-mobile.apk` | No external SDK installation required for standard users. |
 
 ## 2. Android Device Compatibility
 
