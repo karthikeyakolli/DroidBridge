@@ -3273,4 +3273,181 @@ SER_OK                 device model:Pixel_8 transport_id:2
         set_adb_setting("system", "accelerometer_rotation", "1").await;
         set_adb_setting("system", "pointer_location", "0").await;
     }
+
+    #[tokio::test]
+    #[ignore = "Requires a live ADB-authorized Android device or emulator"]
+    async fn live_v2_player_two_ws_acceptance() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpStream;
+
+        let adb = AdbManager::new(SystemCommandRunner);
+        let settings = DesktopSettings::default();
+        let devices = adb.list_devices(&settings).await.expect("list_devices");
+        let target = devices
+            .iter()
+            .find(|d| d.state == AdbDeviceState::Device)
+            .expect("No authorized Android device/emulator found");
+
+        let manager = MirrorManager::default();
+        let cfg = MirrorConfig {
+            max_size: 1280,
+            max_fps: 30,
+            video_bit_rate: "4M".to_string(),
+            fullscreen: false,
+        };
+        let started = manager
+            .start_mirroring(&adb, &settings, target.serial.clone(), cfg)
+            .await
+            .expect("start_mirroring");
+        let ws_port = started.ws_port.expect("ws_port must be assigned");
+        let addr = format!("127.0.0.1:{ws_port}");
+
+        // Wait until first frame is decoded
+        let mut st = manager.get_status().await;
+        for _ in 0..80 {
+            if st.phase == MirrorPhase::Streaming && st.frames_decoded >= 1 {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            st = manager.get_status().await;
+        }
+        assert_eq!(st.phase, MirrorPhase::Streaming);
+
+        async fn connect_ws(addr: &str, ws_port: u16) -> TcpStream {
+            let mut s = TcpStream::connect(addr).await.expect("connect ws");
+            let req = format!(
+                "GET / HTTP/1.1\r\nHost: 127.0.0.1:{ws_port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n"
+            );
+            s.write_all(req.as_bytes()).await.expect("write ws req");
+            let mut hdr = Vec::new();
+            let mut b = [0u8; 1];
+            loop {
+                s.read_exact(&mut b).await.expect("read ws hdr byte");
+                hdr.push(b[0]);
+                if hdr.ends_with(b"\r\n\r\n") {
+                    break;
+                }
+                assert!(hdr.len() < 4096, "HTTP handshake too large");
+            }
+            assert!(String::from_utf8_lossy(&hdr).contains("101 Switching Protocols"));
+            s
+        }
+
+        async fn count_ws_frames(s: &mut TcpStream, secs: u64, label: &str) -> (u64, u64) {
+            let mut frames = 0u64;
+            let mut bytes = 0u64;
+            let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(secs);
+            while tokio::time::Instant::now() < deadline {
+                let rem = deadline.saturating_duration_since(tokio::time::Instant::now());
+                match tokio::time::timeout(rem, read_ws_frame(s)).await {
+                    Ok(Ok((op, payload))) => {
+                        if op == 0x2 && payload.len() >= 20 && &payload[0..4] == b"1VBD" {
+                            frames += 1;
+                            bytes += payload.len() as u64;
+                        } else {
+                            println!("  [{}] non-DBV1 frame op={} len={}", label, op, payload.len());
+                        }
+                    }
+                    Ok(Err(e)) => {
+                        println!("  [{}] read_ws_frame err: {}", label, e);
+                        break;
+                    }
+                    Err(_) => break,
+                }
+            }
+            (frames, bytes)
+        }
+
+        // Keep emulator screen active with periodic lightweight input taps in background
+        let adb_exe = detect_adb_executable(None).expect("adb.exe");
+        let adb_str = adb_exe.to_string_lossy().to_string();
+        let serial_bg = target.serial.clone();
+        let stop_tap = Arc::new(AtomicBool::new(false));
+        let stop_tap_bg = Arc::clone(&stop_tap);
+        tokio::spawn(async move {
+            while !stop_tap_bg.load(Ordering::Relaxed) {
+                let _ = SystemCommandRunner
+                    .run(
+                        &adb_str,
+                        &[
+                            "-s".to_string(),
+                            serial_bg.clone(),
+                            "shell".to_string(),
+                            "input".to_string(),
+                            "swipe".to_string(),
+                            "300".to_string(),
+                            "800".to_string(),
+                            "300".to_string(),
+                            "400".to_string(),
+                            "250".to_string(),
+                        ],
+                    )
+                    .await;
+                tokio::time::sleep(std::time::Duration::from_millis(600)).await;
+            }
+        });
+
+        // Phase A: 1 WebSocket client (15s)
+        let mut ws1 = connect_ws(&addr, ws_port).await;
+        let (f1_solo, b1_solo) = count_ws_frames(&mut ws1, 15, "A-ws1").await;
+        let fps1_solo = f1_solo as f64 / 15.0;
+        let st_mid1 = manager.get_status().await;
+
+        // Phase B: 2 concurrent WebSocket clients on SAME ws_port (15s)
+        let mut ws2 = connect_ws(&addr, ws_port).await;
+        let (res1, res2) = tokio::join!(
+            count_ws_frames(&mut ws1, 15, "B-ws1"),
+            count_ws_frames(&mut ws2, 15, "B-ws2")
+        );
+        let fps1_dual = res1.0 as f64 / 15.0;
+        let fps2_dual = res2.0 as f64 / 15.0;
+        let st_mid2 = manager.get_status().await;
+
+        // Phase C: Close WS2 (simulating closing Player) and verify WS1 + session survive (5s)
+        drop(ws2);
+        let (f1_after_close, _) = count_ws_frames(&mut ws1, 5, "C-ws1").await;
+        let st_after_close = manager.get_status().await;
+        assert_eq!(st_after_close.phase, MirrorPhase::Streaming);
+        assert_eq!(st_after_close.ws_port, Some(ws_port));
+
+        // Phase D: Reopen WS2 on SAME ws_port (simulating reopening Player without reconnecting) (5s)
+        let mut ws2_reopened = connect_ws(&addr, ws_port).await;
+        let (res1_r, res2_r) = tokio::join!(
+            count_ws_frames(&mut ws1, 5, "D-ws1"),
+            count_ws_frames(&mut ws2_reopened, 5, "D-ws2")
+        );
+        stop_tap.store(true, Ordering::Relaxed);
+
+        println!(
+            "V2_TWO_WS_ACCEPTANCE device={} ws_port={} decoder={:?}",
+            target.serial, ws_port, st.decoder_name
+        );
+        println!(
+            "  1_WS_15s: ws1_frames={} ws1_fps={:.2} bytes={} ws_errors={:?}",
+            f1_solo, fps1_solo, b1_solo, st_mid1.pipeline_metrics.ws_errors
+        );
+        println!(
+            "  2_WS_15s: ws1_frames={} ws1_fps={:.2} ws2_frames={} ws2_fps={:.2} ws_errors={:?} coalesced={:?}",
+            res1.0, fps1_dual, res2.0, fps2_dual, st_mid2.pipeline_metrics.ws_errors, st_mid2.pipeline_metrics.ws_coalesced_frames
+        );
+        println!(
+            "  AFTER_CLOSE_5s: ws1_frames={} phase={:?} ws_port={:?}",
+            f1_after_close, st_after_close.phase, st_after_close.ws_port
+        );
+        println!(
+            "  REOPEN_WS2_5s: ws1_frames={} ws2_reopened_frames={}",
+            res1_r.0, res2_r.0
+        );
+
+        assert!(f1_solo >= 10, "1-WS should deliver frames");
+        assert!(res1.0 >= 10 && res2.0 >= 10, "Both WS clients should receive frames");
+        assert!(f1_after_close >= 3, "WS1 must continue after WS2 closes");
+        assert!(res2_r.0 >= 3, "Reopened WS2 must immediately receive frames on same ws_port");
+
+        drop(ws1);
+        drop(ws2_reopened);
+        let stopped = manager.stop_mirroring().await.expect("stop_mirroring");
+        assert_eq!(stopped.phase, MirrorPhase::Idle);
+        assert_eq!(stopped.ws_port, None);
+    }
 }
