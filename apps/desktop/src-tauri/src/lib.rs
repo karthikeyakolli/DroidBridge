@@ -20,8 +20,8 @@ use crate::input::models::{
     ControlMode, ControlProfile, ControlSessionStatus, InputTriggerKind,
 };
 use crate::input::unified_manager::{
-    ControllerMappingConfig, InputDeviceInfo, InputDevicePreference, UnifiedInputManager,
-    UnifiedInputSummary,
+    validate_controller_mapping, ControllerMappingConfig, InputDeviceInfo, InputDevicePreference,
+    MappingValidationResult, UnifiedInputManager, UnifiedInputSummary,
 };
 use crate::mirror_manager::MirrorManager;
 use crate::models::{
@@ -861,6 +861,85 @@ async fn save_controller_mapping(
 }
 
 #[tauri::command]
+async fn delete_controller_mapping(
+    unified: State<'_, SharedUnifiedInputManager>,
+    id: String,
+) -> Result<Vec<ControllerMappingConfig>, String> {
+    unified.delete_controller_mapping(&id).await
+}
+
+#[tauri::command]
+async fn duplicate_controller_mapping(
+    unified: State<'_, SharedUnifiedInputManager>,
+    id: String,
+    new_name: Option<String>,
+) -> Result<ControllerMappingConfig, String> {
+    unified.duplicate_controller_mapping(&id, new_name).await
+}
+
+#[tauri::command]
+async fn rename_controller_mapping(
+    unified: State<'_, SharedUnifiedInputManager>,
+    id: String,
+    new_name: String,
+) -> Result<ControllerMappingConfig, String> {
+    unified.rename_controller_mapping(&id, new_name).await
+}
+
+#[tauri::command]
+async fn export_controller_mapping(
+    unified: State<'_, SharedUnifiedInputManager>,
+    id: String,
+) -> Result<String, String> {
+    unified.export_controller_mapping(&id).await
+}
+
+#[tauri::command]
+async fn import_controller_mapping(
+    unified: State<'_, SharedUnifiedInputManager>,
+    raw_json: String,
+) -> Result<ControllerMappingConfig, String> {
+    unified.import_controller_mapping(&raw_json).await
+}
+
+#[tauri::command]
+async fn validate_controller_mapping_cmd(
+    config: ControllerMappingConfig,
+) -> Result<MappingValidationResult, String> {
+    Ok(validate_controller_mapping(&config))
+}
+
+#[tauri::command]
+async fn select_active_controller_mapping(
+    unified: State<'_, SharedUnifiedInputManager>,
+    input: State<'_, SharedInputManager>,
+    delivery: State<'_, SharedControllerDelivery>,
+    device_id: String,
+    mapping_id: String,
+) -> Result<InputDevicePreference, String> {
+    let list = unified.list_controller_mappings().await?;
+    let target = list
+        .into_iter()
+        .find(|m| m.id == mapping_id)
+        .ok_or_else(|| format!("Controller profile `{mapping_id}` not found."))?;
+    let validation = validate_controller_mapping(&target);
+    if !validation.valid {
+        return Err(validation.errors.join(" "));
+    }
+    let sink = input.sink();
+    unified.reset_device_runtime_state(&device_id).await;
+    delivery.cleanup_device(sink.as_ref(), &device_id).await;
+    unified
+        .update_device_preferences(
+            &device_id,
+            target.deadzone,
+            target.sensitivity,
+            Some(target.id),
+        )
+        .await
+}
+
+#[tauri::command]
 async fn get_unified_input_summary(
     unified: State<'_, SharedUnifiedInputManager>,
 ) -> Result<UnifiedInputSummary, String> {
@@ -1169,6 +1248,13 @@ pub fn run() {
             update_input_device_preferences,
             list_controller_mappings,
             save_controller_mapping,
+            delete_controller_mapping,
+            duplicate_controller_mapping,
+            rename_controller_mapping,
+            export_controller_mapping,
+            import_controller_mapping,
+            validate_controller_mapping_cmd,
+            select_active_controller_mapping,
             get_unified_input_summary,
             get_controller_live_states,
             get_input_source_toggles,

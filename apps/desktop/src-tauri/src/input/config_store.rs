@@ -322,21 +322,24 @@ impl InputConfigStore {
             self.save_profile(&build_default_profile())?;
         }
         if self.list_controller_mappings()?.is_empty() {
+            let ts = now_ms();
             for preset in [
-                ("preset-generic-gamepad", "Generic Gamepad", "generic"),
-                ("preset-xbox-layout", "Xbox-style Layout", "xbox"),
-                ("preset-ps-layout", "PlayStation-style Layout", "playstation"),
+                ("preset-classic-gamepad", "Classic Gamepad", "generic", "classic"),
+                ("preset-fps-shooting", "FPS / Shooting", "xbox", "fps"),
+                ("preset-arcade", "Arcade", "generic", "arcade"),
+                ("preset-racing", "Racing", "playstation", "racing"),
+                ("preset-custom", "Custom Layout", "custom", "custom"),
             ] {
                 self.save_controller_mapping(&ControllerMappingConfig {
                     id: preset.0.to_string(),
                     name: preset.1.to_string(),
                     preset_kind: preset.2.to_string(),
-                    device_id: None,
-                    target_app_id: None,
+                    category: preset.3.to_string(),
                     deadzone: DEFAULT_AXIS_DEADZONE,
                     sensitivity: DEFAULT_SENSITIVITY,
-                    mappings: Vec::new(),
-                    updated_at_ms: now_ms(),
+                    created_at_ms: ts,
+                    updated_at_ms: ts,
+                    ..Default::default()
                 })?;
             }
         }
@@ -647,6 +650,13 @@ impl InputConfigStore {
         .map_err(|e| format!("Failed saving controller mapping: {e}"))?;
         Ok(())
     }
+
+    pub fn delete_controller_mapping(&self, id: &str) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(|_| "SQLite mutex poisoned")?;
+        conn.execute("DELETE FROM controller_mappings WHERE id = ?1", params![id])
+            .map_err(|e| format!("Failed deleting controller mapping `{id}`: {e}"))?;
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -807,12 +817,13 @@ mod tests {
 
         let store = InputConfigStore::open_in_memory().unwrap();
         let presets = store.list_controller_mappings().unwrap();
-        assert_eq!(presets.len(), 3);
+        assert_eq!(presets.len(), 5);
 
         let custom_cfg = ControllerMappingConfig {
             id: "custom-xbox-1".to_string(),
             name: "Xbox Custom".to_string(),
             preset_kind: "xbox".to_string(),
+            category: "fps".to_string(),
             device_id: Some("win-pad-1".to_string()),
             target_app_id: Some("com.example.game".to_string()),
             deadzone: 0.18,
@@ -827,9 +838,11 @@ mod tests {
                 enabled: true,
             }],
             updated_at_ms: 12345,
+            ..Default::default()
         };
         store.save_controller_mapping(&custom_cfg).unwrap();
         let listed = store.list_controller_mappings().unwrap();
+        assert_eq!(listed.len(), 6);
         assert!(listed.iter().any(|c| c.id == "custom-xbox-1" && c.mappings.len() == 1));
 
         let pref = InputDevicePreference {

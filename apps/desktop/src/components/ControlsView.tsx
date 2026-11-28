@@ -447,7 +447,9 @@ export function ControlsView({
       />
 
       {studioSection === "controllers" ? (
-        <ControllerStudioPanel />
+        <ControllerStudioPanel
+          onOpenTouchLayoutEditor={() => setStudioSection("keyboard")}
+        />
       ) : (
         <>
           {(errorMessage || controlStatus.lastError) && (

@@ -26,7 +26,9 @@ pub struct ControllerLiveState {
     pub device_id: String,
     pub pressed_buttons: Vec<String>,
     pub axes: HashMap<String, f64>,
+    pub raw_axes: HashMap<String, f64>,
     pub triggers: HashMap<String, f64>,
+    pub raw_triggers: HashMap<String, f64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -193,7 +195,29 @@ impl ControllerDeliveryEngine {
 
         let device_id = event.device_id.clone();
         let payload_clone = event.payload.clone();
-        let res = unified.process_event(event).await;
+        let (raw_axis_val, raw_trig_val) = match &payload_clone {
+            UnifiedEventPayload::Axis { control, value } => {
+                let mut v = *value;
+                if let Some(cfg) = active_mapping {
+                    if (control == "LeftStickY" && cfg.invert_left_y)
+                        || (control == "RightStickY" && cfg.invert_right_y)
+                    {
+                        v = -v;
+                    }
+                }
+                (Some((control.clone(), v)), None)
+            }
+            UnifiedEventPayload::Trigger { control, value } => (None, Some((control.clone(), *value))),
+            _ => (None, None),
+        };
+        let mut adjusted_event = event;
+        if let Some((ref c, v)) = raw_axis_val {
+            adjusted_event.payload = UnifiedEventPayload::Axis {
+                control: c.clone(),
+                value: v,
+            };
+        }
+        let res = unified.process_event(adjusted_event).await;
         if !res.accepted {
             return false;
         }
@@ -208,8 +232,16 @@ impl ControllerDeliveryEngine {
                     device_id: device_id.clone(),
                     pressed_buttons: Vec::new(),
                     axes: HashMap::new(),
+                    raw_axes: HashMap::new(),
                     triggers: HashMap::new(),
+                    raw_triggers: HashMap::new(),
                 });
+            if let Some((c, rv)) = raw_axis_val {
+                live.raw_axes.insert(c, rv);
+            }
+            if let Some((c, rv)) = raw_trig_val {
+                live.raw_triggers.insert(c, rv);
+            }
             match &payload_clone {
                 UnifiedEventPayload::Button { control, pressed } => {
                     if *pressed {
@@ -318,13 +350,14 @@ impl ControllerDeliveryEngine {
                         .find(|m| m.enabled && m.control == control && m.target_kind == ControllerMappingTargetKind::TriggerTouch)
                     {
                         if let (Some(nx), Some(ny)) = (m.norm_x, m.norm_y) {
+                            let thresh = cfg.trigger_threshold.clamp(0.01, 0.95);
                             self.send_touch_for_device(
                                 sink,
                                 &device_id,
                                 &control,
                                 nx,
                                 ny,
-                                norm_v > 0.15,
+                                norm_v > thresh,
                             )
                             .await;
                         }
@@ -647,8 +680,8 @@ mod tests {
             id: "m1".to_string(),
             name: "FPS".to_string(),
             preset_kind: "fps".to_string(),
+            category: "fps".to_string(),
             device_id: Some("win-xinput-0".to_string()),
-            target_app_id: None,
             deadzone: 0.12,
             sensitivity: 1.0,
             mappings: vec![ControllerControlMapping {
@@ -660,7 +693,7 @@ mod tests {
                 radius: None,
                 enabled: true,
             }],
-            updated_at_ms: 0,
+            ..Default::default()
         };
 
         // Press ButtonSouth on win-xinput-0 -> touch down; press ButtonEast on phone-ctrl-1 -> key down
@@ -778,8 +811,8 @@ mod tests {
             id: "stick-map".to_string(),
             name: "Stick".to_string(),
             preset_kind: "fps".to_string(),
+            category: "fps".to_string(),
             device_id: Some("win-xinput-0".to_string()),
-            target_app_id: None,
             deadzone: 0.1,
             sensitivity: 1.0,
             mappings: vec![ControllerControlMapping {
@@ -791,7 +824,7 @@ mod tests {
                 radius: Some(0.10),
                 enabled: true,
             }],
-            updated_at_ms: 0,
+            ..Default::default()
         };
 
         delivery

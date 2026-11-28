@@ -66,12 +66,29 @@ export interface ControllerMappingConfig {
   id: string;
   name: string;
   presetKind: string;
+  category: string;
   deviceId: string | null;
   targetAppId: string | null;
   deadzone: number;
   sensitivity: number;
+  invertLeftY: boolean;
+  invertRightY: boolean;
+  triggerThreshold: number;
+  mouseSensitivity: number;
+  showOverlays: boolean;
+  overlayOpacity: number;
+  touchLayoutProfileId: string | null;
+  priority: number;
+  schemaVersion: number;
+  createdAtMs: number;
   mappings: ControllerControlMapping[];
   updatedAtMs: number;
+}
+
+export interface MappingValidationResult {
+  valid: boolean;
+  conflicts: string[];
+  errors: string[];
 }
 
 export interface UnifiedInputSummary {
@@ -87,7 +104,9 @@ export interface ControllerLiveState {
   deviceId: string;
   pressedButtons: string[];
   axes: Record<string, number>;
+  rawAxes: Record<string, number>;
   triggers: Record<string, number>;
+  rawTriggers: Record<string, number>;
 }
 
 export interface InputSourceToggleState {

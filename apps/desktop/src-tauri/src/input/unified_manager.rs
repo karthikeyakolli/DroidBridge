@@ -160,18 +160,168 @@ pub struct ControllerControlMapping {
     pub enabled: bool,
 }
 
+pub const CURRENT_CONTROLLER_SCHEMA_VERSION: u32 = 1;
+
+fn default_category() -> String {
+    "classic".to_string()
+}
+
+fn default_schema_version() -> u32 {
+    CURRENT_CONTROLLER_SCHEMA_VERSION
+}
+
+fn default_trigger_threshold() -> f64 {
+    0.15
+}
+
+fn default_one() -> f64 {
+    1.0
+}
+
+fn default_true_val() -> bool {
+    true
+}
+
+fn default_overlay_opacity_val() -> f64 {
+    0.78
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ControllerMappingConfig {
     pub id: String,
     pub name: String,
     pub preset_kind: String,
+    #[serde(default = "default_category")]
+    pub category: String,
     pub device_id: Option<String>,
     pub target_app_id: Option<String>,
     pub deadzone: f64,
     pub sensitivity: f64,
+    #[serde(default)]
+    pub invert_left_y: bool,
+    #[serde(default)]
+    pub invert_right_y: bool,
+    #[serde(default = "default_trigger_threshold")]
+    pub trigger_threshold: f64,
+    #[serde(default = "default_one")]
+    pub mouse_sensitivity: f64,
+    #[serde(default = "default_true_val")]
+    pub show_overlays: bool,
+    #[serde(default = "default_overlay_opacity_val")]
+    pub overlay_opacity: f64,
+    #[serde(default)]
+    pub touch_layout_profile_id: Option<String>,
+    #[serde(default)]
+    pub priority: i32,
+    #[serde(default = "default_schema_version")]
+    pub schema_version: u32,
+    #[serde(default)]
+    pub created_at_ms: u64,
     pub mappings: Vec<ControllerControlMapping>,
     pub updated_at_ms: u64,
+}
+
+impl Default for ControllerMappingConfig {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            name: String::new(),
+            preset_kind: "custom".to_string(),
+            category: default_category(),
+            device_id: None,
+            target_app_id: None,
+            deadzone: DEFAULT_AXIS_DEADZONE,
+            sensitivity: DEFAULT_SENSITIVITY,
+            invert_left_y: false,
+            invert_right_y: false,
+            trigger_threshold: default_trigger_threshold(),
+            mouse_sensitivity: 1.0,
+            show_overlays: true,
+            overlay_opacity: default_overlay_opacity_val(),
+            touch_layout_profile_id: None,
+            priority: 0,
+            schema_version: CURRENT_CONTROLLER_SCHEMA_VERSION,
+            created_at_ms: 0,
+            mappings: Vec::new(),
+            updated_at_ms: 0,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MappingValidationResult {
+    pub valid: bool,
+    pub conflicts: Vec<String>,
+    pub errors: Vec<String>,
+}
+
+pub fn validate_controller_mapping(cfg: &ControllerMappingConfig) -> MappingValidationResult {
+    let mut errors = Vec::new();
+    let mut conflicts = Vec::new();
+
+    if cfg.id.trim().is_empty() {
+        errors.push("Profile ID cannot be empty.".to_string());
+    }
+    if cfg.name.trim().is_empty() {
+        errors.push("Profile name cannot be empty.".to_string());
+    }
+    if cfg.schema_version == 0 || cfg.schema_version > CURRENT_CONTROLLER_SCHEMA_VERSION {
+        errors.push(format!(
+            "Unsupported controller profile schemaVersion {}.",
+            cfg.schema_version
+        ));
+    }
+    if !cfg.deadzone.is_finite() || !(0.0..=0.9).contains(&cfg.deadzone) {
+        errors.push("Deadzone must be between 0.0 and 0.9.".to_string());
+    }
+    if !cfg.sensitivity.is_finite() || !(0.1..=4.0).contains(&cfg.sensitivity) {
+        errors.push("Sensitivity must be between 0.1 and 4.0.".to_string());
+    }
+    if !cfg.trigger_threshold.is_finite() || !(0.01..=0.95).contains(&cfg.trigger_threshold) {
+        errors.push("Trigger threshold must be between 0.01 and 0.95.".to_string());
+    }
+
+    let mut seen_controls: HashMap<String, usize> = HashMap::new();
+    for (idx, m) in cfg.mappings.iter().enumerate() {
+        if !m.enabled {
+            continue;
+        }
+        if m.control.trim().is_empty() {
+            errors.push(format!("Mapping rule #{} has an empty control name.", idx + 1));
+        }
+        if let Some(prev_idx) = seen_controls.insert(m.control.clone(), idx) {
+            conflicts.push(format!(
+                "Control `{}` is assigned multiple times (rules #{} and #{}).",
+                m.control,
+                prev_idx + 1,
+                idx + 1
+            ));
+        }
+        if matches!(
+            m.target_kind,
+            ControllerMappingTargetKind::TouchTap
+                | ControllerMappingTargetKind::TouchHold
+                | ControllerMappingTargetKind::AnalogStick
+                | ControllerMappingTargetKind::TriggerTouch
+        ) {
+            if let (Some(nx), Some(ny)) = (m.norm_x, m.norm_y) {
+                if !(0.0..=1.0).contains(&nx) || !(0.0..=1.0).contains(&ny) {
+                    errors.push(format!(
+                        "Touch coordinates for `{}` must be within 0.0..=1.0.",
+                        m.control
+                    ));
+                }
+            }
+        }
+    }
+
+    MappingValidationResult {
+        valid: errors.is_empty(),
+        conflicts,
+        errors,
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -398,8 +548,17 @@ impl UnifiedInputManager {
         &self,
         mut config: ControllerMappingConfig,
     ) -> Result<ControllerMappingConfig, String> {
+        let validation = validate_controller_mapping(&config);
+        if !validation.valid {
+            return Err(validation.errors.join(" "));
+        }
         config.deadzone = config.deadzone.clamp(0.0, 0.9);
         config.sensitivity = config.sensitivity.clamp(0.1, 4.0);
+        config.trigger_threshold = config.trigger_threshold.clamp(0.01, 0.95);
+        config.overlay_opacity = config.overlay_opacity.clamp(0.2, 1.0);
+        if config.created_at_ms == 0 {
+            config.created_at_ms = now_ms();
+        }
         config.updated_at_ms = now_ms();
         self.inner
             .lock()
@@ -407,6 +566,82 @@ impl UnifiedInputManager {
             .store
             .save_controller_mapping(&config)?;
         Ok(config)
+    }
+
+    pub async fn delete_controller_mapping(
+        &self,
+        id: &str,
+    ) -> Result<Vec<ControllerMappingConfig>, String> {
+        let inner = self.inner.lock().await;
+        let list = inner.store.list_controller_mappings()?;
+        if list.len() <= 1 {
+            return Err("At least one controller profile must remain.".to_string());
+        }
+        inner.store.delete_controller_mapping(id)?;
+        inner.store.list_controller_mappings()
+    }
+
+    pub async fn duplicate_controller_mapping(
+        &self,
+        id: &str,
+        new_name: Option<String>,
+    ) -> Result<ControllerMappingConfig, String> {
+        let list = self.list_controller_mappings().await?;
+        let src = list
+            .into_iter()
+            .find(|c| c.id == id)
+            .ok_or_else(|| format!("Controller profile `{id}` not found."))?;
+        let ts = now_ms();
+        let copy = ControllerMappingConfig {
+            id: format!("ctrl-{}", uuid::Uuid::new_v4()),
+            name: new_name.unwrap_or_else(|| format!("{} (Copy)", src.name)),
+            created_at_ms: ts,
+            updated_at_ms: ts,
+            ..src
+        };
+        self.save_controller_mapping(copy).await
+    }
+
+    pub async fn rename_controller_mapping(
+        &self,
+        id: &str,
+        new_name: String,
+    ) -> Result<ControllerMappingConfig, String> {
+        let trimmed = new_name.trim().to_string();
+        if trimmed.is_empty() {
+            return Err("Profile name cannot be empty.".to_string());
+        }
+        let list = self.list_controller_mappings().await?;
+        let mut src = list
+            .into_iter()
+            .find(|c| c.id == id)
+            .ok_or_else(|| format!("Controller profile `{id}` not found."))?;
+        src.name = trimmed;
+        self.save_controller_mapping(src).await
+    }
+
+    pub async fn export_controller_mapping(&self, id: &str) -> Result<String, String> {
+        let list = self.list_controller_mappings().await?;
+        let src = list
+            .into_iter()
+            .find(|c| c.id == id)
+            .ok_or_else(|| format!("Controller profile `{id}` not found."))?;
+        serde_json::to_string_pretty(&src).map_err(|e| format!("Failed exporting profile: {e}"))
+    }
+
+    pub async fn import_controller_mapping(
+        &self,
+        raw_json: &str,
+    ) -> Result<ControllerMappingConfig, String> {
+        let mut parsed: ControllerMappingConfig = serde_json::from_str(raw_json)
+            .map_err(|e| format!("Invalid controller profile JSON: {e}"))?;
+        let validation = validate_controller_mapping(&parsed);
+        if !validation.valid {
+            return Err(validation.errors.join(" "));
+        }
+        parsed.id = format!("ctrl-{}", uuid::Uuid::new_v4());
+        parsed.created_at_ms = now_ms();
+        self.save_controller_mapping(parsed).await
     }
 
     /// Validates, deduplicates, and normalizes an incoming event from any input source.
@@ -705,5 +940,71 @@ mod tests {
         assert!((reconnected.deadzone - 0.25).abs() < 1e-6);
         assert!((reconnected.sensitivity - 1.5).abs() < 1e-6);
         assert_eq!(reconnected.active_profile_id.as_deref(), Some("xbox-preset"));
+    }
+
+    #[tokio::test]
+    async fn validates_duplicates_renames_exports_imports_and_deletes_profiles() {
+        let store = Arc::new(InputConfigStore::open_in_memory().unwrap());
+        let mgr = UnifiedInputManager::with_store(store);
+
+        let initial = mgr.list_controller_mappings().await.unwrap();
+        assert_eq!(initial.len(), 5);
+
+        // Duplicate & rename
+        let dup = mgr
+            .duplicate_controller_mapping(&initial[0].id, Some("My FPS".to_string()))
+            .await
+            .unwrap();
+        assert_eq!(dup.name, "My FPS");
+
+        let renamed = mgr
+            .rename_controller_mapping(&dup.id, "My FPS Renamed".to_string())
+            .await
+            .unwrap();
+        assert_eq!(renamed.name, "My FPS Renamed");
+
+        // Export & import
+        let exported = mgr.export_controller_mapping(&renamed.id).await.unwrap();
+        let imported = mgr.import_controller_mapping(&exported).await.unwrap();
+        assert_ne!(imported.id, renamed.id);
+
+        // Reject malformed import
+        assert!(mgr.import_controller_mapping("{bad json").await.is_err());
+
+        // Validation catches duplicate control conflicts & invalid bounds
+        let bad_cfg = ControllerMappingConfig {
+            id: "c1".to_string(),
+            name: "Conflict".to_string(),
+            deadzone: 0.12,
+            sensitivity: 1.0,
+            mappings: vec![
+                ControllerControlMapping {
+                    control: "ButtonSouth".to_string(),
+                    target_kind: ControllerMappingTargetKind::TouchTap,
+                    android_keycode: None,
+                    norm_x: Some(0.5),
+                    norm_y: Some(0.5),
+                    radius: None,
+                    enabled: true,
+                },
+                ControllerControlMapping {
+                    control: "ButtonSouth".to_string(),
+                    target_kind: ControllerMappingTargetKind::AndroidKey,
+                    android_keycode: Some(96),
+                    norm_x: None,
+                    norm_y: None,
+                    radius: None,
+                    enabled: true,
+                },
+            ],
+            ..Default::default()
+        };
+        let val = validate_controller_mapping(&bad_cfg);
+        assert!(val.valid);
+        assert_eq!(val.conflicts.len(), 1);
+
+        // Delete imported profile
+        let after_del = mgr.delete_controller_mapping(&imported.id).await.unwrap();
+        assert!(!after_del.iter().any(|c| c.id == imported.id));
     }
 }

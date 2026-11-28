@@ -10,6 +10,7 @@ import type {
   InputDeviceInfo,
   InputDevicePreference,
   InputSourceToggleState,
+  MappingValidationResult,
   UnifiedInputSummary,
 } from "./unifiedInput";
 import type {
@@ -209,6 +210,33 @@ export const bridgeApi = {
     callBackend<ControllerMappingConfig[]>("list_controller_mappings"),
   saveControllerMapping: (config: ControllerMappingConfig) =>
     callBackend<ControllerMappingConfig>("save_controller_mapping", { config }),
+  deleteControllerMapping: (id: string) =>
+    callBackend<ControllerMappingConfig[]>("delete_controller_mapping", { id }),
+  duplicateControllerMapping: (id: string, newName: string | null) =>
+    callBackend<ControllerMappingConfig>("duplicate_controller_mapping", {
+      id,
+      newName,
+    }),
+  renameControllerMapping: (id: string, newName: string) =>
+    callBackend<ControllerMappingConfig>("rename_controller_mapping", {
+      id,
+      newName,
+    }),
+  exportControllerMapping: (id: string) =>
+    callBackend<string>("export_controller_mapping", { id }),
+  importControllerMapping: (rawJson: string) =>
+    callBackend<ControllerMappingConfig>("import_controller_mapping", {
+      rawJson,
+    }),
+  validateControllerMapping: (config: ControllerMappingConfig) =>
+    callBackend<MappingValidationResult>("validate_controller_mapping_cmd", {
+      config,
+    }),
+  selectActiveControllerMapping: (deviceId: string, mappingId: string) =>
+    callBackend<InputDevicePreference>("select_active_controller_mapping", {
+      deviceId,
+      mappingId,
+    }),
   getUnifiedInputSummary: () =>
     callBackend<UnifiedInputSummary>("get_unified_input_summary"),
   getControllerLiveStates: () =>
