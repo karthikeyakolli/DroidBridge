@@ -2,6 +2,9 @@ use crate::input::models::{
     ControlActionType, ControlBinding, ControlProfile, DirectionKeySet, InputTrigger,
     InputTriggerKind, CURRENT_PROFILE_VERSION,
 };
+use crate::input::unified_manager::{
+    ControllerMappingConfig, InputDevicePreference, DEFAULT_AXIS_DEADZONE, DEFAULT_SENSITIVITY,
+};
 use crate::models::{DesktopSettings, KnownDevicePreference, TransportKind};
 use rusqlite::{params, Connection};
 use std::path::{Path, PathBuf};
@@ -9,7 +12,7 @@ use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const DEFAULT_PROFILE_ID: &str = "default-generic-touch";
-pub const SQLITE_SCHEMA_VERSION: i32 = 2;
+pub const SQLITE_SCHEMA_VERSION: i32 = 3;
 
 fn now_ms() -> u64 {
     SystemTime::now()
@@ -283,12 +286,59 @@ impl InputConfigStore {
             .map_err(|e| format!("Failed applying SQLite v2 migration: {e}"))?;
         }
 
+        if current_version < 3 {
+            conn.execute_batch(
+                "
+                CREATE TABLE IF NOT EXISTS input_device_preferences (
+                    device_id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    source TEXT NOT NULL,
+                    active_profile_id TEXT,
+                    deadzone REAL NOT NULL,
+                    sensitivity REAL NOT NULL,
+                    data_json TEXT NOT NULL,
+                    updated_at_ms INTEGER NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS controller_mappings (
+                    id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    preset_kind TEXT NOT NULL,
+                    device_id TEXT,
+                    target_app_id TEXT,
+                    data_json TEXT NOT NULL,
+                    updated_at_ms INTEGER NOT NULL
+                );
+                PRAGMA user_version = 3;
+                ",
+            )
+            .map_err(|e| format!("Failed applying SQLite v3 migration: {e}"))?;
+        }
+
         Ok(())
     }
 
     fn ensure_default_profile(&self) -> Result<(), String> {
         if self.list_profiles()?.is_empty() {
             self.save_profile(&build_default_profile())?;
+        }
+        if self.list_controller_mappings()?.is_empty() {
+            for preset in [
+                ("preset-generic-gamepad", "Generic Gamepad", "generic"),
+                ("preset-xbox-layout", "Xbox-style Layout", "xbox"),
+                ("preset-ps-layout", "PlayStation-style Layout", "playstation"),
+            ] {
+                self.save_controller_mapping(&ControllerMappingConfig {
+                    id: preset.0.to_string(),
+                    name: preset.1.to_string(),
+                    preset_kind: preset.2.to_string(),
+                    device_id: None,
+                    target_app_id: None,
+                    deadzone: DEFAULT_AXIS_DEADZONE,
+                    sensitivity: DEFAULT_SENSITIVITY,
+                    mappings: Vec::new(),
+                    updated_at_ms: now_ms(),
+                })?;
+            }
         }
         Ok(())
     }
@@ -493,6 +543,110 @@ impl InputConfigStore {
         .map_err(|e| format!("Failed saving desktop settings: {e}"))?;
         Ok(())
     }
+
+    pub fn get_input_device_preference(
+        &self,
+        device_id: &str,
+    ) -> Result<Option<InputDevicePreference>, String> {
+        let conn = self.conn.lock().map_err(|_| "SQLite mutex poisoned")?;
+        let mut stmt = conn
+            .prepare("SELECT data_json FROM input_device_preferences WHERE device_id = ?1")
+            .map_err(|e| format!("Failed preparing device preference query: {e}"))?;
+        let mut rows = stmt
+            .query(params![device_id])
+            .map_err(|e| format!("Failed querying device preference `{device_id}`: {e}"))?;
+        if let Some(row) = rows.next().map_err(|e| format!("SQLite row error: {e}"))? {
+            let json_str: String = row.get(0).map_err(|e| format!("Column error: {e}"))?;
+            let pref: InputDevicePreference = serde_json::from_str(&json_str)
+                .map_err(|e| format!("Corrupt input_device_preference JSON: {e}"))?;
+            Ok(Some(pref))
+        } else {
+            Ok(None)
+        }
+    }
+
+    pub fn save_input_device_preference(&self, pref: &InputDevicePreference) -> Result<(), String> {
+        let json_str = serde_json::to_string(pref)
+            .map_err(|e| format!("Failed serializing device preference: {e}"))?;
+        let source_str = serde_json::to_string(&pref.source).unwrap_or_else(|_| "\"unknown\"".to_string());
+        let conn = self.conn.lock().map_err(|_| "SQLite mutex poisoned")?;
+        conn.execute(
+            "
+            INSERT INTO input_device_preferences (
+                device_id, name, source, active_profile_id, deadzone, sensitivity, data_json, updated_at_ms
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+            ON CONFLICT(device_id) DO UPDATE SET
+                name = excluded.name,
+                source = excluded.source,
+                active_profile_id = excluded.active_profile_id,
+                deadzone = excluded.deadzone,
+                sensitivity = excluded.sensitivity,
+                data_json = excluded.data_json,
+                updated_at_ms = excluded.updated_at_ms
+            ",
+            params![
+                pref.device_id,
+                pref.name,
+                source_str,
+                pref.active_profile_id,
+                pref.deadzone,
+                pref.sensitivity,
+                json_str,
+                pref.updated_at_ms as i64,
+            ],
+        )
+        .map_err(|e| format!("Failed saving device preference: {e}"))?;
+        Ok(())
+    }
+
+    pub fn list_controller_mappings(&self) -> Result<Vec<ControllerMappingConfig>, String> {
+        let conn = self.conn.lock().map_err(|_| "SQLite mutex poisoned")?;
+        let mut stmt = conn
+            .prepare("SELECT data_json FROM controller_mappings ORDER BY updated_at_ms DESC, name ASC")
+            .map_err(|e| format!("Failed preparing controller_mappings query: {e}"))?;
+        let rows = stmt
+            .query_map([], |row| row.get::<_, String>(0))
+            .map_err(|e| format!("Failed querying controller_mappings: {e}"))?;
+        let mut out = Vec::new();
+        for r in rows {
+            let json_str = r.map_err(|e| format!("Row error: {e}"))?;
+            let cfg: ControllerMappingConfig = serde_json::from_str(&json_str)
+                .map_err(|e| format!("Corrupt controller_mapping JSON: {e}"))?;
+            out.push(cfg);
+        }
+        Ok(out)
+    }
+
+    pub fn save_controller_mapping(&self, cfg: &ControllerMappingConfig) -> Result<(), String> {
+        let json_str = serde_json::to_string(cfg)
+            .map_err(|e| format!("Failed serializing controller mapping: {e}"))?;
+        let conn = self.conn.lock().map_err(|_| "SQLite mutex poisoned")?;
+        conn.execute(
+            "
+            INSERT INTO controller_mappings (
+                id, name, preset_kind, device_id, target_app_id, data_json, updated_at_ms
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+            ON CONFLICT(id) DO UPDATE SET
+                name = excluded.name,
+                preset_kind = excluded.preset_kind,
+                device_id = excluded.device_id,
+                target_app_id = excluded.target_app_id,
+                data_json = excluded.data_json,
+                updated_at_ms = excluded.updated_at_ms
+            ",
+            params![
+                cfg.id,
+                cfg.name,
+                cfg.preset_kind,
+                cfg.device_id,
+                cfg.target_app_id,
+                json_str,
+                cfg.updated_at_ms as i64,
+            ],
+        )
+        .map_err(|e| format!("Failed saving controller mapping: {e}"))?;
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -642,5 +796,54 @@ mod tests {
         assert!(!loaded.show_overlays);
         assert!((loaded.overlay_opacity - 0.45).abs() < 1e-6);
         assert!(!loaded.player_sidebar_open);
+    }
+
+    #[test]
+    fn seeds_and_persists_controller_mappings_and_device_preferences() {
+        use crate::input::unified_manager::{
+            ControllerControlMapping, ControllerMappingConfig, ControllerMappingTargetKind,
+            InputDevicePreference, InputSourceKind,
+        };
+
+        let store = InputConfigStore::open_in_memory().unwrap();
+        let presets = store.list_controller_mappings().unwrap();
+        assert_eq!(presets.len(), 3);
+
+        let custom_cfg = ControllerMappingConfig {
+            id: "custom-xbox-1".to_string(),
+            name: "Xbox Custom".to_string(),
+            preset_kind: "xbox".to_string(),
+            device_id: Some("win-pad-1".to_string()),
+            target_app_id: Some("com.example.game".to_string()),
+            deadzone: 0.18,
+            sensitivity: 1.25,
+            mappings: vec![ControllerControlMapping {
+                control: "ButtonSouth".to_string(),
+                target_kind: ControllerMappingTargetKind::TouchTap,
+                android_keycode: None,
+                norm_x: Some(0.8),
+                norm_y: Some(0.75),
+                radius: None,
+                enabled: true,
+            }],
+            updated_at_ms: 12345,
+        };
+        store.save_controller_mapping(&custom_cfg).unwrap();
+        let listed = store.list_controller_mappings().unwrap();
+        assert!(listed.iter().any(|c| c.id == "custom-xbox-1" && c.mappings.len() == 1));
+
+        let pref = InputDevicePreference {
+            device_id: "win-pad-1".to_string(),
+            name: "Xbox Wireless".to_string(),
+            source: InputSourceKind::WindowsGamepad,
+            active_profile_id: Some("custom-xbox-1".to_string()),
+            deadzone: 0.18,
+            sensitivity: 1.25,
+            updated_at_ms: 12345,
+        };
+        store.save_input_device_preference(&pref).unwrap();
+        let loaded_pref = store.get_input_device_preference("win-pad-1").unwrap().unwrap();
+        assert_eq!(loaded_pref.active_profile_id.as_deref(), Some("custom-xbox-1"));
+        assert!((loaded_pref.deadzone - 0.18).abs() < 1e-6);
     }
 }

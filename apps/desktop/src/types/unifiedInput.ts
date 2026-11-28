@@ -1,0 +1,84 @@
+export type InputSourceKind =
+  | "windows_keyboard"
+  | "windows_mouse"
+  | "windows_gamepad"
+  | "android_gamepad"
+  | "phone_controller"
+  | "virtual_overlay";
+
+export type InputTransportKind = "local" | "usb" | "wifi" | "bluetooth";
+
+export type InputDeviceConnectionState =
+  | "connected"
+  | "disconnected"
+  | "reconnecting";
+
+export interface InputDeviceCapabilities {
+  buttons: boolean;
+  axes: boolean;
+  triggers: boolean;
+  dpad: boolean;
+  touch: boolean;
+  maxPointers: number;
+}
+
+export interface InputDeviceInfo {
+  deviceId: string;
+  name: string;
+  source: InputSourceKind;
+  transport: InputTransportKind;
+  state: InputDeviceConnectionState;
+  capabilities: InputDeviceCapabilities;
+  activeProfileId: string | null;
+  deadzone: number;
+  sensitivity: number;
+  lastSeenMs: number;
+}
+
+export interface InputDevicePreference {
+  deviceId: string;
+  name: string;
+  source: InputSourceKind;
+  activeProfileId: string | null;
+  deadzone: number;
+  sensitivity: number;
+  updatedAtMs: number;
+}
+
+export type ControllerMappingTargetKind =
+  | "android_key"
+  | "touch_tap"
+  | "touch_hold"
+  | "analog_stick"
+  | "trigger_touch";
+
+export interface ControllerControlMapping {
+  control: string;
+  targetKind: ControllerMappingTargetKind;
+  androidKeycode: number | null;
+  normX: number | null;
+  normY: number | null;
+  radius: number | null;
+  enabled: boolean;
+}
+
+export interface ControllerMappingConfig {
+  id: string;
+  name: string;
+  presetKind: string;
+  deviceId: string | null;
+  targetAppId: string | null;
+  deadzone: number;
+  sensitivity: number;
+  mappings: ControllerControlMapping[];
+  updatedAtMs: number;
+}
+
+export interface UnifiedInputSummary {
+  totalDevices: number;
+  connectedDevices: number;
+  totalEventsProcessed: number;
+  deduplicatedEvents: number;
+  rejectedEvents: number;
+  devices: InputDeviceInfo[];
+}

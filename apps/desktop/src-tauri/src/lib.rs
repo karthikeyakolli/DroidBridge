@@ -15,6 +15,10 @@ use crate::input::config_store::{default_sqlite_path, InputConfigStore};
 use crate::input::models::{
     ControlMode, ControlProfile, ControlSessionStatus, InputTriggerKind,
 };
+use crate::input::unified_manager::{
+    ControllerMappingConfig, InputDeviceInfo, InputDevicePreference, UnifiedInputManager,
+    UnifiedInputSummary,
+};
 use crate::mirror_manager::MirrorManager;
 use crate::models::{
     AdbDevice, AdbEnvironmentStatus, ConnectionSessionInfo, DesktopSettings, KnownDevicePreference,
@@ -33,6 +37,7 @@ use tauri::{Emitter, Manager, RunEvent, State, WindowEvent};
 
 pub type SharedMirrorManager = Arc<MirrorManager>;
 pub type SharedInputManager = Arc<InputCaptureManager>;
+pub type SharedUnifiedInputManager = Arc<UnifiedInputManager>;
 pub type SharedWirelessManager = Arc<WirelessManager<SystemCommandRunner>>;
 
 pub struct StartupNoticeState(pub Option<String>);
@@ -754,6 +759,66 @@ async fn inject_direct_touch(
     input.inject_direct_touch(norm_x, norm_y, &action).await
 }
 
+// ─── Unified Input Manager IPC (Phase 3.1) ──────────────────────────────────
+
+#[tauri::command]
+async fn list_unified_input_devices(
+    unified: State<'_, SharedUnifiedInputManager>,
+) -> Result<Vec<InputDeviceInfo>, String> {
+    Ok(unified.list_devices().await)
+}
+
+#[tauri::command]
+async fn register_unified_input_device(
+    unified: State<'_, SharedUnifiedInputManager>,
+    device: InputDeviceInfo,
+) -> Result<InputDeviceInfo, String> {
+    unified.register_device(device).await
+}
+
+#[tauri::command]
+async fn disconnect_unified_input_device(
+    unified: State<'_, SharedUnifiedInputManager>,
+    device_id: String,
+) -> Result<Option<InputDeviceInfo>, String> {
+    unified.disconnect_device(&device_id).await
+}
+
+#[tauri::command]
+async fn update_input_device_preferences(
+    unified: State<'_, SharedUnifiedInputManager>,
+    device_id: String,
+    deadzone: f64,
+    sensitivity: f64,
+    active_profile_id: Option<String>,
+) -> Result<InputDevicePreference, String> {
+    unified
+        .update_device_preferences(&device_id, deadzone, sensitivity, active_profile_id)
+        .await
+}
+
+#[tauri::command]
+async fn list_controller_mappings(
+    unified: State<'_, SharedUnifiedInputManager>,
+) -> Result<Vec<ControllerMappingConfig>, String> {
+    unified.list_controller_mappings().await
+}
+
+#[tauri::command]
+async fn save_controller_mapping(
+    unified: State<'_, SharedUnifiedInputManager>,
+    config: ControllerMappingConfig,
+) -> Result<ControllerMappingConfig, String> {
+    unified.save_controller_mapping(config).await
+}
+
+#[tauri::command]
+async fn get_unified_input_summary(
+    unified: State<'_, SharedUnifiedInputManager>,
+) -> Result<UnifiedInputSummary, String> {
+    Ok(unified.get_summary().await)
+}
+
 #[tauri::command]
 async fn auto_connect_known_wireless(
     state: State<'_, SharedConnectionState>,
@@ -895,6 +960,8 @@ pub fn run() {
     let shared_mirror: SharedMirrorManager = Arc::new(MirrorManager::default());
     let shared_input: SharedInputManager =
         Arc::new(InputCaptureManager::with_store(Arc::clone(&shared_store)));
+    let shared_unified_input: SharedUnifiedInputManager =
+        Arc::new(UnifiedInputManager::with_store(Arc::clone(&shared_store)));
     let shared_wireless: SharedWirelessManager =
         Arc::new(WirelessManager::new(SystemCommandRunner, shared_store));
     let shared_player_coord: SharedPlayerCoordinator =
@@ -913,6 +980,7 @@ pub fn run() {
         .manage(shared_state)
         .manage(shared_mirror)
         .manage(shared_input)
+        .manage(shared_unified_input)
         .manage(shared_wireless)
         .manage(shared_player_coord)
         .on_window_event(move |window, event| {
@@ -1008,6 +1076,13 @@ pub fn run() {
             dispatch_input_event,
             release_all_inputs,
             inject_direct_touch,
+            list_unified_input_devices,
+            register_unified_input_device,
+            disconnect_unified_input_device,
+            update_input_device_preferences,
+            list_controller_mappings,
+            save_controller_mapping,
+            get_unified_input_summary,
             auto_connect_known_wireless,
             get_wireless_state,
             set_selected_transport,

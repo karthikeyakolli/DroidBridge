@@ -5,3 +5,4 @@ pub mod models;
 pub mod profile_manager;
 pub mod scrcpy_control;
 pub mod touch_translator;
+pub mod unified_manager;

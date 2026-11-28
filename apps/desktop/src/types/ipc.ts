@@ -5,6 +5,12 @@ import type {
   PlayerToDashboardMessage,
 } from "./playerIpc";
 import type {
+  ControllerMappingConfig,
+  InputDeviceInfo,
+  InputDevicePreference,
+  UnifiedInputSummary,
+} from "./unifiedInput";
+import type {
   AdbDevice,
   AdbEnvironmentStatus,
   ConnectionSessionInfo,
@@ -176,4 +182,31 @@ export const bridgeApi = {
     callBackend<void>("send_android_keyevent", { keycode }),
   savePlayerScreenshot: (pngBase64: string) =>
     callBackend<string>("save_player_screenshot", { pngBase64 }),
+  // ── Unified Input Manager IPC (Phase 3.1) ──────────────────────────────────
+  listUnifiedInputDevices: () =>
+    callBackend<InputDeviceInfo[]>("list_unified_input_devices"),
+  registerUnifiedInputDevice: (device: InputDeviceInfo) =>
+    callBackend<InputDeviceInfo>("register_unified_input_device", { device }),
+  disconnectUnifiedInputDevice: (deviceId: string) =>
+    callBackend<InputDeviceInfo | null>("disconnect_unified_input_device", {
+      deviceId,
+    }),
+  updateInputDevicePreferences: (
+    deviceId: string,
+    deadzone: number,
+    sensitivity: number,
+    activeProfileId: string | null,
+  ) =>
+    callBackend<InputDevicePreference>("update_input_device_preferences", {
+      deviceId,
+      deadzone,
+      sensitivity,
+      activeProfileId,
+    }),
+  listControllerMappings: () =>
+    callBackend<ControllerMappingConfig[]>("list_controller_mappings"),
+  saveControllerMapping: (config: ControllerMappingConfig) =>
+    callBackend<ControllerMappingConfig>("save_controller_mapping", { config }),
+  getUnifiedInputSummary: () =>
+    callBackend<UnifiedInputSummary>("get_unified_input_summary"),
 };
