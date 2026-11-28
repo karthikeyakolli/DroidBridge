@@ -378,9 +378,33 @@ export function App() {
     });
   };
 
+  const emitPlayerSyncCommand = useCallback(
+    (
+      kind:
+        | "PLAYER_SET_OVERLAY_VISIBILITY"
+        | "PLAYER_SET_OVERLAY_OPACITY"
+        | "PLAYER_SELECT_PROFILE",
+      payload: Record<string, unknown>,
+    ) => {
+      if (!isTauriRuntime()) return;
+      void bridgeApi
+        .sendDashboardToPlayerCommand({
+          version: 1,
+          messageId: `d2p-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          sessionId: mirror.deviceSerial ?? session.deviceSerial ?? "none",
+          kind,
+          timestampMs: Date.now(),
+          payload,
+        })
+        .catch(() => {});
+    },
+    [mirror.deviceSerial, session.deviceSerial],
+  );
+
   const handleToggleOverlays = useCallback(() => {
     setShowOverlays((prev) => {
       const nextVal = !prev;
+      emitPlayerSyncCommand("PLAYER_SET_OVERLAY_VISIBILITY", { visible: nextVal });
       setSettings((s) => {
         const updated = { ...s, showOverlays: nextVal };
         if (isTauriRuntime()) {
@@ -390,18 +414,22 @@ export function App() {
       });
       return nextVal;
     });
-  }, []);
+  }, [emitPlayerSyncCommand]);
 
-  const handleChangeOverlayOpacity = useCallback((val: number) => {
-    setOverlayOpacity(val);
-    setSettings((s) => {
-      const updated = { ...s, overlayOpacity: val };
-      if (isTauriRuntime()) {
-        void bridgeApi.updateSettings(updated).catch(() => {});
-      }
-      return updated;
-    });
-  }, []);
+  const handleChangeOverlayOpacity = useCallback(
+    (val: number) => {
+      setOverlayOpacity(val);
+      emitPlayerSyncCommand("PLAYER_SET_OVERLAY_OPACITY", { opacity: val });
+      setSettings((s) => {
+        const updated = { ...s, overlayOpacity: val };
+        if (isTauriRuntime()) {
+          void bridgeApi.updateSettings(updated).catch(() => {});
+        }
+        return updated;
+      });
+    },
+    [emitPlayerSyncCommand],
+  );
 
   const handleGoToPlay = () => {
     handleSelectTab("play");

@@ -306,6 +306,13 @@ impl UnifiedInputManager {
         Ok(info)
     }
 
+    /// Clears active pressed/axis/trigger runtime state for `device_id`
+    /// without marking the device disconnected.
+    pub async fn reset_device_runtime_state(&self, device_id: &str) {
+        let mut inner = self.inner.lock().await;
+        inner.runtime_states.remove(device_id);
+    }
+
     /// Marks a device as disconnected and resets its active button/axis/trigger
     /// states so no stuck inputs remain.
     pub async fn disconnect_device(&self, device_id: &str) -> Result<Option<InputDeviceInfo>, String> {

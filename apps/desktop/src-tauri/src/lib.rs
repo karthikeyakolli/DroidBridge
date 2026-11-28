@@ -260,15 +260,24 @@ async fn check_mirror_environment(
 #[tauri::command]
 async fn get_mirror_status(
     mirror: State<'_, SharedMirrorManager>,
+    delivery: State<'_, SharedControllerDelivery>,
 ) -> Result<MirrorSessionInfo, String> {
-    Ok(mirror.get_status().await)
+    let status = mirror.get_status().await;
+    if let (Some(w), Some(h)) = (status.stream_width, status.stream_height) {
+        let _ = delivery
+            .set_display_geometry(w, h, &status.orientation)
+            .await;
+    }
+    Ok(status)
 }
 
 #[tauri::command]
 async fn start_mirroring(
+    app: tauri::AppHandle,
     state: State<'_, SharedConnectionState>,
     mirror: State<'_, SharedMirrorManager>,
     input: State<'_, SharedInputManager>,
+    delivery: State<'_, SharedControllerDelivery>,
     serial: String,
     config: MirrorConfig,
 ) -> Result<MirrorSessionInfo, String> {
@@ -277,11 +286,31 @@ async fn start_mirroring(
         .start_mirroring(&state.adb, &settings, serial, config)
         .await?;
     sync_companion_flags(&state, &mirror, &input).await;
+    if let (Some(w), Some(h)) = (started.stream_width, started.stream_height) {
+        let _ = delivery
+            .set_display_geometry(w, h, &started.orientation)
+            .await;
+    }
+    if app.get_webview_window("player").is_some() {
+        let cmd = DashboardToPlayerMessage {
+            version: PLAYER_IPC_PROTOCOL_VERSION,
+            message_id: format!("d2p-{}", uuid::Uuid::new_v4()),
+            session_id: started
+                .device_serial
+                .clone()
+                .unwrap_or_else(|| "none".to_string()),
+            kind: DashboardToPlayerCommandKind::PlayerSessionAvailable,
+            timestamp_ms: now_ms(),
+            payload: serde_json::json!({ "wsPort": started.ws_port }),
+        };
+        let _ = app.emit_to("player", "player://command", &cmd);
+    }
     Ok(started)
 }
 
 #[tauri::command]
 async fn stop_mirroring(
+    app: tauri::AppHandle,
     state: State<'_, SharedConnectionState>,
     mirror: State<'_, SharedMirrorManager>,
     input: State<'_, SharedInputManager>,
@@ -289,6 +318,20 @@ async fn stop_mirroring(
     input.release_all_inputs().await;
     let stopped = mirror.stop_mirroring().await?;
     sync_companion_flags(&state, &mirror, &input).await;
+    if app.get_webview_window("player").is_some() {
+        let cmd = DashboardToPlayerMessage {
+            version: PLAYER_IPC_PROTOCOL_VERSION,
+            message_id: format!("d2p-{}", uuid::Uuid::new_v4()),
+            session_id: stopped
+                .device_serial
+                .clone()
+                .unwrap_or_else(|| "none".to_string()),
+            kind: DashboardToPlayerCommandKind::PlayerSessionEnded,
+            timestamp_ms: now_ms(),
+            payload: serde_json::json!({}),
+        };
+        let _ = app.emit_to("player", "player://command", &cmd);
+    }
     Ok(stopped)
 }
 
@@ -840,10 +883,15 @@ async fn get_input_source_toggles(
 
 #[tauri::command]
 async fn set_input_source_toggles(
+    unified: State<'_, SharedUnifiedInputManager>,
+    input: State<'_, SharedInputManager>,
     delivery: State<'_, SharedControllerDelivery>,
     toggles: InputSourceToggleState,
 ) -> Result<InputSourceToggleState, String> {
-    Ok(delivery.set_source_toggles(toggles).await)
+    let sink = input.sink();
+    Ok(delivery
+        .set_source_toggles_and_cleanup(&unified, sink.as_ref(), toggles)
+        .await)
 }
 
 #[tauri::command]

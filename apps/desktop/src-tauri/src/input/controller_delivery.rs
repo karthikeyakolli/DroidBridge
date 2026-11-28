@@ -128,6 +128,35 @@ impl ControllerDeliveryEngine {
         toggles
     }
 
+    pub async fn set_source_toggles_and_cleanup<S: ControlSink>(
+        &self,
+        unified: &UnifiedInputManager,
+        sink: &S,
+        toggles: InputSourceToggleState,
+    ) -> InputSourceToggleState {
+        let prev = {
+            let mut guard = self.inner.lock().await;
+            let old = guard.toggles.clone();
+            guard.toggles = toggles.clone();
+            old
+        };
+        let disabled_sources = [
+            (prev.windows_gamepad && !toggles.windows_gamepad, InputSourceKind::WindowsGamepad),
+            (prev.android_gamepad && !toggles.android_gamepad, InputSourceKind::AndroidGamepad),
+            (prev.phone_controller && !toggles.phone_controller, InputSourceKind::PhoneController),
+        ];
+        if disabled_sources.iter().any(|(d, _)| *d) {
+            let devices = unified.list_devices().await;
+            for dev in devices {
+                if disabled_sources.iter().any(|(d, src)| *d && *src == dev.source) {
+                    unified.reset_device_runtime_state(&dev.device_id).await;
+                    self.cleanup_device(sink, &dev.device_id).await;
+                }
+            }
+        }
+        toggles
+    }
+
     pub async fn get_live_states(&self) -> Vec<ControllerLiveState> {
         let guard = self.inner.lock().await;
         let mut list: Vec<ControllerLiveState> = guard.live_states.values().cloned().collect();
@@ -243,31 +272,37 @@ impl ControllerDeliveryEngine {
                 }
             }
             UnifiedEventPayload::Axis { control, .. } => {
-                let Some(norm_v) = res.normalized_value else {
+                if res.normalized_value.is_none() {
                     return true;
+                }
+                let stick_group = if control.starts_with("LeftStick") {
+                    Some(("LeftStick", "LeftStickX", "LeftStickY"))
+                } else if control.starts_with("RightStick") {
+                    Some(("RightStick", "RightStickX", "RightStickY"))
+                } else {
+                    None
                 };
-                if let Some(cfg) = active_mapping {
-                    if let Some(m) = cfg
-                        .mappings
-                        .iter()
-                        .find(|m| m.enabled && m.control == control && m.target_kind == ControllerMappingTargetKind::AnalogStick)
-                    {
+                if let (Some(cfg), Some((group_key, x_ctrl, y_ctrl))) = (active_mapping, stick_group) {
+                    if let Some(m) = cfg.mappings.iter().find(|m| {
+                        m.enabled
+                            && m.target_kind == ControllerMappingTargetKind::AnalogStick
+                            && (m.control == control || m.control == group_key || m.control == x_ctrl)
+                    }) {
                         if let (Some(cx), Some(cy)) = (m.norm_x, m.norm_y) {
-                            let r = m.radius.unwrap_or(0.08);
-                            let (nx, ny) = if control.ends_with('X') {
-                                ((cx + norm_v * r).clamp(0.0, 1.0), cy)
-                            } else {
-                                (cx, (cy - norm_v * r).clamp(0.0, 1.0))
+                            let (lx, ly) = {
+                                let guard = self.inner.lock().await;
+                                let live = guard.live_states.get(&device_id);
+                                (
+                                    live.and_then(|s| s.axes.get(x_ctrl).copied()).unwrap_or(0.0),
+                                    live.and_then(|s| s.axes.get(y_ctrl).copied()).unwrap_or(0.0),
+                                )
                             };
-                            self.send_touch_for_device(
-                                sink,
-                                &device_id,
-                                &control,
-                                nx,
-                                ny,
-                                norm_v.abs() > 0.01,
-                            )
-                            .await;
+                            let r = m.radius.unwrap_or(0.08);
+                            let nx = (cx + lx * r).clamp(0.0, 1.0);
+                            let ny = (cy - ly * r).clamp(0.0, 1.0);
+                            let active = lx.abs() > 0.01 || ly.abs() > 0.01;
+                            self.send_touch_for_device(sink, &device_id, group_key, nx, ny, active)
+                                .await;
                         }
                     }
                 }
@@ -668,8 +703,137 @@ mod tests {
         assert_eq!(sink.keys.lock().await.len(), 1);
 
         // Cleanup win-xinput-0 releases ONLY win-xinput-0's touch, NOT phone-ctrl-1's key!
+        unified.reset_device_runtime_state("win-xinput-0").await;
         delivery.cleanup_device(&sink, "win-xinput-0").await;
         assert_eq!(sink.touches.lock().await.len(), 2); // DOWN + UP
         assert_eq!(sink.keys.lock().await.len(), 1); // still only DOWN for phone-ctrl-1
+
+        // Re-press ButtonSouth on win-xinput-0, then disable windows_gamepad source -> cleans up win-xinput-0 only
+        delivery
+            .ingest_and_deliver(
+                &unified,
+                &sink,
+                UnifiedInputEvent {
+                    event_id: None,
+                    device_id: "win-xinput-0".to_string(),
+                    source: InputSourceKind::WindowsGamepad,
+                    timestamp_ms: 3,
+                    payload: UnifiedEventPayload::Button {
+                        control: "ButtonSouth".to_string(),
+                        pressed: true,
+                    },
+                },
+                Some(&mapping),
+            )
+            .await;
+        assert_eq!(sink.touches.lock().await.len(), 3);
+
+        delivery
+            .set_source_toggles_and_cleanup(
+                &unified,
+                &sink,
+                InputSourceToggleState {
+                    windows_gamepad: false,
+                    android_gamepad: true,
+                    phone_controller: true,
+                    desktop_keyboard_mouse: true,
+                },
+            )
+            .await;
+        assert_eq!(sink.touches.lock().await.len(), 4); // win-xinput-0 touch released
+        assert_eq!(sink.keys.lock().await.len(), 1); // phone-ctrl-1 still untouched
+    }
+
+    #[tokio::test]
+    async fn pairs_analog_stick_xy_into_single_touch_pointer() {
+        let store = Arc::new(InputConfigStore::open_in_memory().unwrap());
+        let unified = UnifiedInputManager::with_store(store);
+        let delivery = ControllerDeliveryEngine::default();
+        let sink = MockSink::default();
+
+        unified
+            .register_device(InputDeviceInfo {
+                device_id: "win-xinput-0".to_string(),
+                name: "Pad".to_string(),
+                source: InputSourceKind::WindowsGamepad,
+                transport: InputTransportKind::Usb,
+                state: InputDeviceConnectionState::Connected,
+                capabilities: InputDeviceCapabilities {
+                    buttons: true,
+                    axes: true,
+                    triggers: true,
+                    dpad: true,
+                    touch: false,
+                    max_pointers: 0,
+                },
+                active_profile_id: None,
+                deadzone: 0.1,
+                sensitivity: 1.0,
+                last_seen_ms: 0,
+            })
+            .await
+            .unwrap();
+
+        let stick_map = ControllerMappingConfig {
+            id: "stick-map".to_string(),
+            name: "Stick".to_string(),
+            preset_kind: "fps".to_string(),
+            device_id: Some("win-xinput-0".to_string()),
+            target_app_id: None,
+            deadzone: 0.1,
+            sensitivity: 1.0,
+            mappings: vec![ControllerControlMapping {
+                control: "LeftStick".to_string(),
+                target_kind: ControllerMappingTargetKind::AnalogStick,
+                android_keycode: None,
+                norm_x: Some(0.25),
+                norm_y: Some(0.75),
+                radius: Some(0.10),
+                enabled: true,
+            }],
+            updated_at_ms: 0,
+        };
+
+        delivery
+            .ingest_and_deliver(
+                &unified,
+                &sink,
+                UnifiedInputEvent {
+                    event_id: None,
+                    device_id: "win-xinput-0".to_string(),
+                    source: InputSourceKind::WindowsGamepad,
+                    timestamp_ms: 10,
+                    payload: UnifiedEventPayload::Axis {
+                        control: "LeftStickX".to_string(),
+                        value: 1.0,
+                    },
+                },
+                Some(&stick_map),
+            )
+            .await;
+        delivery
+            .ingest_and_deliver(
+                &unified,
+                &sink,
+                UnifiedInputEvent {
+                    event_id: None,
+                    device_id: "win-xinput-0".to_string(),
+                    source: InputSourceKind::WindowsGamepad,
+                    timestamp_ms: 11,
+                    payload: UnifiedEventPayload::Axis {
+                        control: "LeftStickY".to_string(),
+                        value: 1.0,
+                    },
+                },
+                Some(&stick_map),
+            )
+            .await;
+
+        let touches = sink.touches.lock().await;
+        assert_eq!(touches.len(), 2);
+        // Both X and Y updates share the SAME pointer_id!
+        assert_eq!(touches[0].pointer_id, touches[1].pointer_id);
+        assert_eq!(touches[0].action, MOTION_ACTION_DOWN);
+        assert_eq!(touches[1].action, MOTION_ACTION_MOVE);
     }
 }
