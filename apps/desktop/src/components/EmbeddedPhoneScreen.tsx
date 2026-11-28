@@ -38,6 +38,8 @@ interface EmbeddedPhoneScreenProps {
   onReleaseAll: () => void;
   onRenderTelemetry?: (metrics: RenderTelemetry) => void;
   onStartMirror?: () => void;
+  captureScreenshotSeq?: number;
+  onScreenshotCaptured?: (dataUrl: string) => void;
 }
 
 const VERT_SRC = `#version 300 es
@@ -93,12 +95,23 @@ export function EmbeddedPhoneScreen({
   onReleaseAll,
   onRenderTelemetry,
   onStartMirror,
+  captureScreenshotSeq = 0,
+  onScreenshotCaptured,
 }: EmbeddedPhoneScreenProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const frameBoxRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const telemetryRef = useRef(onRenderTelemetry);
   telemetryRef.current = onRenderTelemetry;
+  const captureNextFrameRef = useRef(false);
+  const onScreenshotCapturedRef = useRef(onScreenshotCaptured);
+  onScreenshotCapturedRef.current = onScreenshotCaptured;
+
+  useEffect(() => {
+    if (captureScreenshotSeq > 0) {
+      captureNextFrameRef.current = true;
+    }
+  }, [captureScreenshotSeq]);
 
   const [dims, setDims] = useState<{ w: number; h: number }>({
     w: mirror.streamWidth ?? 576,
@@ -343,6 +356,16 @@ export function EmbeddedPhoneScreen({
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       const drawMs = performance.now() - drawT0;
       drawSumMs += drawMs;
+
+      if (captureNextFrameRef.current) {
+        captureNextFrameRef.current = false;
+        try {
+          const dataUrl = canvas.toDataURL("image/png");
+          onScreenshotCapturedRef.current?.(dataUrl);
+        } catch {
+          // ignore readback errors
+        }
+      }
 
       lastSeqRendered = frameSeq;
       uniqueSeqRendered += 1;

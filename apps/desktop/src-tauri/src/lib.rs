@@ -4,6 +4,7 @@ pub mod connection_manager;
 pub mod input;
 pub mod mirror_manager;
 pub mod models;
+pub mod player_ipc;
 pub mod video_decoder;
 pub mod wireless_manager;
 
@@ -19,10 +20,16 @@ use crate::models::{
     AdbDevice, AdbEnvironmentStatus, ConnectionSessionInfo, DesktopSettings, KnownDevicePreference,
     MirrorConfig, MirrorEnvironmentStatus, MirrorPhase, MirrorSessionInfo, WirelessStateInfo,
 };
+use crate::player_ipc::{
+    now_ms, validate_dashboard_command, validate_player_event, DashboardToPlayerCommandKind,
+    DashboardToPlayerMessage, PlayerIpcCoordinator, PlayerLifecyclePhase, PlayerManagerStatus,
+    PlayerToDashboardEventKind, PlayerToDashboardMessage, SharedPlayerCoordinator,
+    PLAYER_IPC_PROTOCOL_VERSION,
+};
 use crate::wireless_manager::WirelessManager;
 use droidbridge_protocol::DeviceStatusPayload;
 use std::sync::Arc;
-use tauri::{Manager, RunEvent, State};
+use tauri::{Emitter, Manager, RunEvent, State, WindowEvent};
 
 pub type SharedMirrorManager = Arc<MirrorManager>;
 pub type SharedInputManager = Arc<InputCaptureManager>;
@@ -273,6 +280,311 @@ async fn stop_mirroring(
     let stopped = mirror.stop_mirroring().await?;
     sync_companion_flags(&state, &mirror, &input).await;
     Ok(stopped)
+}
+
+// ─── Player Window IPC ──────────────────────────────────────────────────────
+
+/// Open (or focus) the independent Player window.
+/// Returns the current ws_port so the player can connect immediately.
+#[tauri::command]
+async fn open_player_window(
+    app: tauri::AppHandle,
+    mirror: State<'_, SharedMirrorManager>,
+    player_coord: State<'_, SharedPlayerCoordinator>,
+) -> Result<Option<u16>, String> {
+    let status = mirror.get_status().await;
+    let session_id = status
+        .device_serial
+        .clone()
+        .unwrap_or_else(|| "no-session".to_string());
+
+    // Prevent duplicate Player instances: if it already exists, focus it.
+    if let Some(w) = app.get_webview_window("player") {
+        let _ = w.set_focus();
+        let mut coord = player_coord.lock().await;
+        coord.status.window_open = true;
+        coord.status.phase = PlayerLifecyclePhase::Running;
+        coord.status.ws_port = status.ws_port;
+        coord.status.device_serial = status.device_serial.clone();
+        coord.status.session_id = Some(session_id);
+        return Ok(status.ws_port);
+    }
+
+    {
+        let mut coord = player_coord.lock().await;
+        coord.status.phase = PlayerLifecyclePhase::Starting;
+        coord.status.last_error = None;
+        coord.status.ws_port = status.ws_port;
+        coord.status.device_serial = status.device_serial.clone();
+        coord.status.session_id = Some(session_id.clone());
+    }
+
+    // Create a new top-level Player window pointing to the #/player hash route.
+    let build_res = tauri::WebviewWindowBuilder::new(
+        &app,
+        "player",
+        tauri::WebviewUrl::App("index.html#/player".into()),
+    )
+    .title("DroidBridge Player")
+    .inner_size(540.0, 1140.0)
+    .min_inner_size(320.0, 480.0)
+    .resizable(true)
+    .decorations(true)
+    .background_color(tauri::window::Color(11, 16, 24, 255))
+    .build();
+
+    match build_res {
+        Ok(_player) => {
+            let mut coord = player_coord.lock().await;
+            coord.status.window_open = true;
+            coord.status.phase = PlayerLifecyclePhase::Running;
+            let cmd = DashboardToPlayerMessage {
+                version: PLAYER_IPC_PROTOCOL_VERSION,
+                message_id: format!("d2p-{}", uuid::Uuid::new_v4()),
+                session_id,
+                kind: DashboardToPlayerCommandKind::PlayerStart,
+                timestamp_ms: now_ms(),
+                payload: serde_json::json!({ "wsPort": status.ws_port }),
+            };
+            let _ = app.emit_to("player", "player://command", &cmd);
+            Ok(status.ws_port)
+        }
+        Err(e) => {
+            let msg = e.to_string();
+            let mut coord = player_coord.lock().await;
+            coord.status.window_open = false;
+            coord.status.phase = PlayerLifecyclePhase::Error;
+            coord.status.last_error = Some(msg.clone());
+            Err(msg)
+        }
+    }
+}
+
+/// Close the player window without stopping the Android capture/streaming session.
+#[tauri::command]
+async fn close_player_window(
+    app: tauri::AppHandle,
+    player_coord: State<'_, SharedPlayerCoordinator>,
+) -> Result<(), String> {
+    if let Some(w) = app.get_webview_window("player") {
+        w.close().map_err(|e| e.to_string())?;
+    }
+    let mut coord = player_coord.lock().await;
+    coord.status.window_open = false;
+    coord.status.phase = PlayerLifecyclePhase::Closed;
+    coord.status.fullscreen = false;
+    Ok(())
+}
+
+/// Return whether the player window is currently open.
+#[tauri::command]
+async fn get_player_window_state(app: tauri::AppHandle) -> Result<bool, String> {
+    Ok(app.get_webview_window("player").is_some())
+}
+
+/// Return full tracked Player manager status.
+#[tauri::command]
+async fn get_player_manager_status(
+    app: tauri::AppHandle,
+    mirror: State<'_, SharedMirrorManager>,
+    player_coord: State<'_, SharedPlayerCoordinator>,
+) -> Result<PlayerManagerStatus, String> {
+    let window_open = app.get_webview_window("player").is_some();
+    let m = mirror.get_status().await;
+    let mut coord = player_coord.lock().await;
+    coord.status.window_open = window_open;
+    coord.status.ws_port = m.ws_port;
+    coord.status.device_serial = m.device_serial;
+    if !window_open && coord.status.phase == PlayerLifecyclePhase::Running {
+        coord.status.phase = PlayerLifecyclePhase::Closed;
+        coord.status.fullscreen = false;
+    }
+    Ok(coord.status.clone())
+}
+
+/// Set fullscreen on the player window.
+#[tauri::command]
+async fn set_player_fullscreen(
+    app: tauri::AppHandle,
+    player_coord: State<'_, SharedPlayerCoordinator>,
+    fullscreen: bool,
+) -> Result<(), String> {
+    if let Some(w) = app.get_webview_window("player") {
+        w.set_fullscreen(fullscreen).map_err(|e| e.to_string())?;
+        let mut coord = player_coord.lock().await;
+        coord.status.fullscreen = fullscreen;
+    }
+    Ok(())
+}
+
+/// Toggle Always-on-Top on the player window.
+#[tauri::command]
+async fn set_player_always_on_top(
+    app: tauri::AppHandle,
+    player_coord: State<'_, SharedPlayerCoordinator>,
+    always_on_top: bool,
+) -> Result<(), String> {
+    if let Some(w) = app.get_webview_window("player") {
+        w.set_always_on_top(always_on_top).map_err(|e| e.to_string())?;
+        let mut coord = player_coord.lock().await;
+        coord.status.always_on_top = always_on_top;
+    }
+    Ok(())
+}
+
+/// Send a validated, deduplicated Dashboard -> Player IPC command.
+#[tauri::command]
+async fn send_dashboard_to_player_command(
+    app: tauri::AppHandle,
+    player_coord: State<'_, SharedPlayerCoordinator>,
+    message: DashboardToPlayerMessage,
+) -> Result<bool, String> {
+    validate_dashboard_command(&message)?;
+    {
+        let mut coord = player_coord.lock().await;
+        if !coord.dedup.check_and_record(&message.message_id) {
+            return Ok(false);
+        }
+    }
+    if app.get_webview_window("player").is_none() {
+        return Ok(false);
+    }
+    app.emit_to("player", "player://command", &message)
+        .map_err(|e| e.to_string())?;
+    Ok(true)
+}
+
+/// Send a validated, deduplicated Player -> Dashboard IPC event.
+#[tauri::command]
+async fn send_player_to_dashboard_event(
+    app: tauri::AppHandle,
+    player_coord: State<'_, SharedPlayerCoordinator>,
+    message: PlayerToDashboardMessage,
+) -> Result<bool, String> {
+    validate_player_event(&message)?;
+    {
+        let mut coord = player_coord.lock().await;
+        if !coord.dedup.check_and_record(&message.message_id) {
+            return Ok(false);
+        }
+        match message.kind {
+            PlayerToDashboardEventKind::PlayerReady => {
+                coord.status.phase = PlayerLifecyclePhase::Running;
+                coord.status.window_open = true;
+                coord.status.last_error = None;
+            }
+            PlayerToDashboardEventKind::PlayerClosed => {
+                coord.status.phase = PlayerLifecyclePhase::Closed;
+                coord.status.window_open = false;
+                coord.status.fullscreen = false;
+            }
+            PlayerToDashboardEventKind::PlayerError => {
+                coord.status.phase = PlayerLifecyclePhase::Error;
+                if let Some(err) = message.payload.get("error").and_then(|v| v.as_str()) {
+                    coord.status.last_error = Some(err.to_string());
+                }
+            }
+            PlayerToDashboardEventKind::PlayerFpsReport => {
+                if let Some(fps) = message.payload.get("fps").and_then(|v| v.as_f64()) {
+                    coord.status.last_fps = fps;
+                }
+                if let Some(frames) = message.payload.get("renderedFrames").and_then(|v| v.as_u64()) {
+                    coord.status.rendered_frames = frames;
+                }
+            }
+            _ => {}
+        }
+    }
+    if app.get_webview_window("main").is_some() {
+        let _ = app.emit_to("main", "player://event", &message);
+    }
+    Ok(true)
+}
+
+/// Send an Android navigation / system keyevent (e.g. Back=4, Home=3, Recents=187) via ADB.
+#[tauri::command]
+async fn send_android_keyevent(
+    state: State<'_, SharedConnectionState>,
+    mirror: State<'_, SharedMirrorManager>,
+    keycode: i32,
+) -> Result<(), String> {
+    let serial = match mirror.get_status().await.device_serial {
+        Some(s) => s,
+        None => state
+            .get_session_state()
+            .await
+            .device_serial
+            .ok_or_else(|| "No active Android device for keyevent.".to_string())?,
+    };
+    let settings = state.get_settings().await;
+    let adb_exe = crate::adb::detect_adb_executable(settings.adb_path_override.as_deref())
+        .ok_or_else(|| "ADB executable not found.".to_string())?;
+    let out = crate::adb::CommandRunner::run(
+        &SystemCommandRunner,
+        &adb_exe.to_string_lossy(),
+        &[
+            "-s".to_string(),
+            serial,
+            "shell".to_string(),
+            "input".to_string(),
+            "keyevent".to_string(),
+            keycode.to_string(),
+        ],
+    )
+    .await?;
+    if !out.success {
+        return Err(format!("ADB keyevent failed: {}", out.stderr.trim()));
+    }
+    Ok(())
+}
+
+fn decode_base64_simple(input: &str) -> Result<Vec<u8>, String> {
+    let mut out = Vec::with_capacity((input.len() * 3) / 4);
+    let mut buf: u32 = 0;
+    let mut bits: u8 = 0;
+    for b in input.bytes() {
+        if b == b'=' || b.is_ascii_whitespace() {
+            continue;
+        }
+        let val = match b {
+            b'A'..=b'Z' => b - b'A',
+            b'a'..=b'z' => b - b'a' + 26,
+            b'0'..=b'9' => b - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            _ => return Err("Invalid base64 character in screenshot.".to_string()),
+        };
+        buf = (buf << 6) | (val as u32);
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push(((buf >> bits) & 0xff) as u8);
+        }
+    }
+    Ok(out)
+}
+
+/// Save a base64-encoded PNG screenshot from the Player canvas to Pictures/DroidBridge.
+#[tauri::command]
+async fn save_player_screenshot(
+    app: tauri::AppHandle,
+    png_base64: String,
+) -> Result<String, String> {
+    let clean = png_base64
+        .strip_prefix("data:image/png;base64,")
+        .unwrap_or(&png_base64);
+    let bytes = decode_base64_simple(clean)?;
+    let base_dir = app
+        .path()
+        .picture_dir()
+        .or_else(|_| app.path().home_dir())
+        .map_err(|e| format!("Could not determine Pictures directory: {e}"))?;
+    let out_dir = base_dir.join("DroidBridge");
+    std::fs::create_dir_all(&out_dir).map_err(|e| e.to_string())?;
+    let filename = format!("droidbridge-player-{}.png", now_ms());
+    let path = out_dir.join(filename);
+    std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
+    Ok(path.to_string_lossy().to_string())
 }
 
 #[tauri::command]
@@ -585,9 +897,12 @@ pub fn run() {
         Arc::new(InputCaptureManager::with_store(Arc::clone(&shared_store)));
     let shared_wireless: SharedWirelessManager =
         Arc::new(WirelessManager::new(SystemCommandRunner, shared_store));
+    let shared_player_coord: SharedPlayerCoordinator =
+        Arc::new(tokio::sync::Mutex::new(PlayerIpcCoordinator::default()));
 
     let mirror_for_setup = Arc::clone(&shared_mirror);
     let input_for_setup = Arc::clone(&shared_input);
+    let player_for_win = Arc::clone(&shared_player_coord);
     let mirror_for_exit = Arc::clone(&shared_mirror);
     let input_for_exit = Arc::clone(&shared_input);
     let state_for_exit = Arc::clone(&shared_state);
@@ -599,6 +914,44 @@ pub fn run() {
         .manage(shared_mirror)
         .manage(shared_input)
         .manage(shared_wireless)
+        .manage(shared_player_coord)
+        .on_window_event(move |window, event| {
+            if let WindowEvent::Destroyed = event {
+                let label = window.label().to_string();
+                let app_handle = window.app_handle().clone();
+                if label == "player" {
+                    let coord_arc = Arc::clone(&player_for_win);
+                    tauri::async_runtime::spawn(async move {
+                        let session_id = {
+                            let mut coord = coord_arc.lock().await;
+                            coord.status.window_open = false;
+                            coord.status.phase = PlayerLifecyclePhase::Closed;
+                            coord.status.fullscreen = false;
+                            coord
+                                .status
+                                .session_id
+                                .clone()
+                                .unwrap_or_else(|| "none".to_string())
+                        };
+                        let ev = PlayerToDashboardMessage {
+                            version: PLAYER_IPC_PROTOCOL_VERSION,
+                            message_id: format!("p2d-{}", uuid::Uuid::new_v4()),
+                            session_id,
+                            kind: PlayerToDashboardEventKind::PlayerClosed,
+                            timestamp_ms: now_ms(),
+                            payload: serde_json::json!({ "reason": "window_destroyed" }),
+                        };
+                        if app_handle.get_webview_window("main").is_some() {
+                            let _ = app_handle.emit_to("main", "player://event", &ev);
+                        }
+                    });
+                } else if label == "main" {
+                    if let Some(player_win) = app_handle.get_webview_window("player") {
+                        let _ = player_win.close();
+                    }
+                }
+            }
+        })
         .setup(move |app| {
             if let Ok(res_dir) = app.path().resource_dir() {
                 tauri::async_runtime::block_on(mirror_for_setup.set_resource_dir(res_dir.clone()));
@@ -626,6 +979,16 @@ pub fn run() {
             get_mirror_status,
             start_mirroring,
             stop_mirroring,
+            open_player_window,
+            close_player_window,
+            get_player_window_state,
+            get_player_manager_status,
+            set_player_fullscreen,
+            set_player_always_on_top,
+            send_dashboard_to_player_command,
+            send_player_to_dashboard_event,
+            send_android_keyevent,
+            save_player_screenshot,
             focus_mirror_window,
             toggle_mirror_fullscreen,
             list_control_profiles,

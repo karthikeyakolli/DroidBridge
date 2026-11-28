@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   Eye,
   EyeOff,
+  ExternalLink,
   Gamepad2,
   Maximize2,
   Minimize2,
@@ -25,6 +26,7 @@ import type {
   MirrorSessionInfo,
 } from "@droidbridge/shared-types";
 import { EmbeddedPhoneScreen, type RenderTelemetry } from "./EmbeddedPhoneScreen";
+import { bridgeApi } from "../types/ipc";
 import {
   GlassButton,
   GlassSelect,
@@ -34,6 +36,7 @@ import {
   SegmentedControl,
   StatusIndicator,
 } from "./ui";
+import { PlayerManagerSection } from "./PlayerManagerSection";
 
 interface MirrorViewProps {
   devices: AdbDevice[];
@@ -310,6 +313,17 @@ export function MirrorView({
 
               <GlassButton
                 variant="secondary"
+                icon={<ExternalLink size={14} />}
+                disabled={!mirror.wsPort}
+                onClick={() => {
+                  void bridgeApi.openPlayerWindow().catch(() => {});
+                }}
+              >
+                Pop Out
+              </GlassButton>
+
+              <GlassButton
+                variant="secondary"
                 icon={showOverlays ? <Eye size={15} /> : <EyeOff size={15} />}
                 onClick={onToggleOverlays}
               >
@@ -545,6 +559,17 @@ export function MirrorView({
                   </GlassSelect>
                 </div>
               </div>
+            </GlassSurface>
+
+            {/* ── Player Manager ── */}
+            <GlassSurface as="section" material="regular" padding="standard" radius="standard">
+              <div className="card-header">
+                <div>
+                  <h2 className="card-title">Player Window</h2>
+                  <p className="card-desc">Independent Android gaming display</p>
+                </div>
+              </div>
+              <PlayerManagerSection mirror={mirror} />
             </GlassSurface>
           </aside>
         )}

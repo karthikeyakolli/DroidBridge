@@ -1,0 +1,423 @@
+/* ============================================================
+   DroidBridge Player — Dedicated Gaming Window Styles
+   Lives alongside app.css — no Liquid Glass tokens overridden.
+   ============================================================ */
+
+/* ── Root layout ──────────────────────────────────────────── */
+.player-root {
+  display: flex;
+  flex-direction: column;
+  width: 100vw;
+  height: 100vh;
+  background: #0b1018;
+  color: #e8eaf0;
+  font-family: "Inter", system-ui, sans-serif;
+  overflow: hidden;
+  user-select: none;
+}
+
+.player-fullscreen .player-topbar {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s;
+}
+.player-fullscreen:hover .player-topbar {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* ── Fullscreen hover-reveal bar ──────────────────────────── */
+.player-fullscreen-hoverbar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 100;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s;
+}
+.player-fullscreen-hoverbar:hover,
+.player-root:hover .player-fullscreen-hoverbar {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* ── Top bar ──────────────────────────────────────────────── */
+.player-topbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 42px;
+  padding: 0 12px;
+  background: rgba(11, 16, 24, 0.92);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  flex-shrink: 0;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.player-topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+}
+
+.player-topbar-center {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.player-topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.player-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.player-status-dot.status-dot--ok  { background: #22c55e; box-shadow: 0 0 6px #22c55e80; }
+.player-status-dot.status-dot--warn { background: #f59e0b; }
+.player-status-dot.status-dot--err { background: #ef4444; }
+.player-status-dot.status-dot--idle { background: #374151; }
+
+.player-device-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.player-badge {
+  font-size: 10.5px;
+  font-weight: 500;
+  padding: 2px 7px;
+  border-radius: 20px;
+  white-space: nowrap;
+}
+.player-badge--dim {
+  background: rgba(255,255,255,0.08);
+  color: rgba(255,255,255,0.55);
+}
+
+.player-fps-badge {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 20px;
+  background: rgba(255,255,255,0.07);
+  font-size: 11px;
+}
+.player-fps-badge--live {
+  background: rgba(34, 197, 94, 0.15);
+  color: #86efac;
+}
+.player-fps-label { opacity: 0.5; font-size: 9px; letter-spacing: 0.08em; }
+.player-fps-value { font-weight: 700; font-size: 13px; font-variant-numeric: tabular-nums; }
+
+.player-conn-icon { opacity: 0.7; }
+.player-conn-icon--ok  { color: #22c55e; }
+.player-conn-icon--off { color: #6b7280; }
+
+.player-icon-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  border: none;
+  background: transparent;
+  color: rgba(255,255,255,0.6);
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+.player-icon-btn:hover {
+  background: rgba(255,255,255,0.1);
+  color: #fff;
+}
+
+/* ── Body layout ──────────────────────────────────────────── */
+.player-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* ── Screen area ──────────────────────────────────────────── */
+.player-screen-area {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  background: #040710;
+  position: relative;
+}
+
+/* Make EmbeddedPhoneScreen fill the screen area */
+.player-screen-area .embedded-stage {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* ── Sidebar ──────────────────────────────────────────────── */
+.player-sidebar {
+  width: 220px;
+  flex-shrink: 0;
+  background: rgba(11, 16, 24, 0.95);
+  border-left: 1px solid rgba(255, 255, 255, 0.07);
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  overflow-x: hidden;
+  gap: 0;
+}
+
+.player-sidebar-hidden .player-sidebar {
+  display: none;
+}
+
+/* ── Sidebar collapse button ──────────────────────────────── */
+.psb-collapse-btn {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 8px 10px;
+  background: none;
+  border: none;
+  color: rgba(255,255,255,0.3);
+  cursor: pointer;
+  font-size: 12px;
+  transition: color 0.15s;
+}
+.psb-collapse-btn:hover { color: rgba(255,255,255,0.7); }
+
+/* ── Quick strip ─────────────────────────────────────────── */
+.psb-quick-strip {
+  display: flex;
+  justify-content: space-around;
+  padding: 8px 8px 4px;
+  gap: 4px;
+}
+
+.psb-icon-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 8px 4px;
+  border-radius: 10px;
+  border: none;
+  background: transparent;
+  color: rgba(255,255,255,0.55);
+  cursor: pointer;
+  flex: 1;
+  transition: background 0.15s, color 0.15s;
+}
+.psb-icon-btn:hover { background: rgba(255,255,255,0.08); color: #fff; }
+.psb-icon-btn--active { color: #60a5fa; }
+.psb-icon-btn--danger { color: #f87171; }
+.psb-icon-label { font-size: 9.5px; font-weight: 500; letter-spacing: 0.03em; }
+
+.psb-divider {
+  height: 1px;
+  background: rgba(255,255,255,0.07);
+  margin: 4px 0;
+}
+
+/* ── Sections ────────────────────────────────────────────── */
+.psb-section { border-bottom: 1px solid rgba(255,255,255,0.05); }
+
+.psb-section-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 9px 12px;
+  background: none;
+  border: none;
+  color: rgba(255,255,255,0.55);
+  cursor: pointer;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  transition: color 0.15s, background 0.15s;
+}
+.psb-section-header:hover { background: rgba(255,255,255,0.05); color: #fff; }
+.psb-section-header--open { color: #fff; }
+
+.psb-section-icon { opacity: 0.7; }
+.psb-section-label { flex: 1; text-align: left; }
+.psb-section-chevron { transition: transform 0.2s; opacity: 0.4; }
+.psb-section-chevron--open { transform: rotate(90deg); opacity: 0.8; }
+
+.psb-section-body { padding: 10px 12px 12px; }
+
+/* ── Perf grid ───────────────────────────────────────────── */
+.psb-perf-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.psb-perf-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  background: rgba(255,255,255,0.05);
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+.psb-perf-cell--wide { grid-column: 1 / -1; }
+.psb-perf-label {
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: rgba(255,255,255,0.4);
+  text-transform: uppercase;
+}
+.psb-perf-value {
+  font-size: 18px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: rgba(255,255,255,0.9);
+  line-height: 1.1;
+}
+.psb-perf-value--live { color: #4ade80; }
+.psb-perf-value--preset { font-size: 12px; }
+
+/* ── Field stack ─────────────────────────────────────────── */
+.psb-field-stack { display: flex; flex-direction: column; gap: 8px; }
+.psb-label { font-size: 10.5px; font-weight: 500; color: rgba(255,255,255,0.45); }
+
+.psb-select {
+  width: 100%;
+  padding: 6px 8px;
+  background: rgba(255,255,255,0.08);
+  border: 1px solid rgba(255,255,255,0.12);
+  border-radius: 7px;
+  color: rgba(255,255,255,0.9);
+  font-size: 11.5px;
+  appearance: none;
+}
+
+.psb-slider {
+  width: 100%;
+  accent-color: #3b82f6;
+  cursor: pointer;
+}
+
+.psb-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 10px;
+  background: rgba(255,255,255,0.08);
+  border: 1px solid rgba(255,255,255,0.1);
+  border-radius: 8px;
+  color: rgba(255,255,255,0.75);
+  font-size: 11.5px;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+.psb-btn:hover { background: rgba(255,255,255,0.14); color: #fff; }
+
+/* ── Android grid ────────────────────────────────────────── */
+.psb-android-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.psb-android-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 10px 6px;
+  background: rgba(255,255,255,0.06);
+  border: 1px solid rgba(255,255,255,0.09);
+  border-radius: 10px;
+  color: rgba(255,255,255,0.7);
+  font-size: 10.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+.psb-android-btn:hover { background: rgba(255,255,255,0.12); color: #fff; }
+.psb-android-info { display: flex; gap: 6px; flex-wrap: wrap; }
+.psb-badge {
+  font-size: 10px;
+  padding: 2px 7px;
+  border-radius: 20px;
+  background: rgba(255,255,255,0.08);
+  color: rgba(255,255,255,0.5);
+}
+.psb-badge--ok { background: rgba(34,197,94,0.15); color: #86efac; }
+
+/* ── Footer ──────────────────────────────────────────────── */
+.psb-footer {
+  margin-top: auto;
+  padding: 10px 12px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border-top: 1px solid rgba(255,255,255,0.06);
+}
+.psb-conn-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.psb-conn-dot--ok  { background: #22c55e; }
+.psb-conn-dot--off { background: #374151; }
+.psb-conn-label { font-size: 10.5px; color: rgba(255,255,255,0.4); flex: 1; }
+.psb-icon-sm {
+  background: none;
+  border: none;
+  color: rgba(255,255,255,0.3);
+  cursor: pointer;
+  display: flex;
+}
+.psb-icon-sm:hover { color: rgba(255,255,255,0.7); }
+
+/* ── PlayerManagerSection (in dashboard) ─────────────────── */
+.player-manager-section { display: flex; flex-direction: column; gap: 12px; }
+
+.player-manager-status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  background: rgba(255,255,255,0.04);
+  border-radius: 10px;
+  border: 1px solid rgba(255,255,255,0.08);
+}
+
+.player-manager-status-label {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+}
+
+.player-manager-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}

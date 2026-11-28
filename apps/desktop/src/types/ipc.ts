@@ -1,5 +1,10 @@
 import { invoke } from "@tauri-apps/api/core";
 import type {
+  DashboardToPlayerMessage,
+  PlayerManagerStatus,
+  PlayerToDashboardMessage,
+} from "./playerIpc";
+import type {
   AdbDevice,
   AdbEnvironmentStatus,
   ConnectionSessionInfo,
@@ -153,4 +158,22 @@ export const bridgeApi = {
     callBackend<KnownDevicePreference[]>("list_known_devices"),
   forgetKnownDevice: (serial: string) =>
     callBackend<KnownDevicePreference[]>("forget_known_device", { serial }),
+  // ── Player Window IPC ──────────────────────────────────────────────────────
+  openPlayerWindow: () => callBackend<number | null>("open_player_window"),
+  closePlayerWindow: () => callBackend<void>("close_player_window"),
+  getPlayerWindowState: () => callBackend<boolean>("get_player_window_state"),
+  getPlayerManagerStatus: () =>
+    callBackend<PlayerManagerStatus>("get_player_manager_status"),
+  setPlayerFullscreen: (fullscreen: boolean) =>
+    callBackend<void>("set_player_fullscreen", { fullscreen }),
+  setPlayerAlwaysOnTop: (alwaysOnTop: boolean) =>
+    callBackend<void>("set_player_always_on_top", { alwaysOnTop }),
+  sendDashboardToPlayerCommand: (message: DashboardToPlayerMessage) =>
+    callBackend<boolean>("send_dashboard_to_player_command", { message }),
+  sendPlayerToDashboardEvent: (message: PlayerToDashboardMessage) =>
+    callBackend<boolean>("send_player_to_dashboard_event", { message }),
+  sendAndroidKeyevent: (keycode: number) =>
+    callBackend<void>("send_android_keyevent", { keycode }),
+  savePlayerScreenshot: (pngBase64: string) =>
+    callBackend<string>("save_player_screenshot", { pngBase64 }),
 };
