@@ -32,6 +32,8 @@ pub enum MessageType {
     SessionSync,
     Ping,
     Pong,
+    PollControllerEvents,
+    ControllerEvents,
     Disconnect,
     Error,
 }
@@ -156,6 +158,19 @@ pub struct PongPayload {
 #[serde(rename_all = "camelCase")]
 pub struct DisconnectPayload {
     pub reason: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct PollControllerEventsPayload {
+    pub max_events: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ControllerEventsPayload {
+    pub devices: Vec<serde_json::Value>,
+    pub events: Vec<serde_json::Value>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

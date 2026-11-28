@@ -5,9 +5,11 @@ import type {
   PlayerToDashboardMessage,
 } from "./playerIpc";
 import type {
+  ControllerLiveState,
   ControllerMappingConfig,
   InputDeviceInfo,
   InputDevicePreference,
+  InputSourceToggleState,
   UnifiedInputSummary,
 } from "./unifiedInput";
 import type {
@@ -209,4 +211,10 @@ export const bridgeApi = {
     callBackend<ControllerMappingConfig>("save_controller_mapping", { config }),
   getUnifiedInputSummary: () =>
     callBackend<UnifiedInputSummary>("get_unified_input_summary"),
+  getControllerLiveStates: () =>
+    callBackend<ControllerLiveState[]>("get_controller_live_states"),
+  getInputSourceToggles: () =>
+    callBackend<InputSourceToggleState>("get_input_source_toggles"),
+  setInputSourceToggles: (toggles: InputSourceToggleState) =>
+    callBackend<InputSourceToggleState>("set_input_source_toggles", { toggles }),
 };

@@ -80,6 +80,10 @@ impl InputCaptureManager {
         *self.resource_dir.lock().await = Some(dir);
     }
 
+    pub fn sink(&self) -> Arc<ScrcpyControlClient> {
+        Arc::clone(&self.sink)
+    }
+
     pub async fn list_profiles(&self) -> Result<Vec<ControlProfile>, String> {
         self.profiles.lock().await.list_profiles()
     }

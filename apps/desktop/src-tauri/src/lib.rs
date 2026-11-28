@@ -12,6 +12,10 @@ use crate::adb::{detect_bundled_apk, SystemCommandRunner};
 use crate::connection_manager::{ConnectionState, SharedConnectionState};
 use crate::input::capture_manager::InputCaptureManager;
 use crate::input::config_store::{default_sqlite_path, InputConfigStore};
+use crate::input::controller_delivery::{
+    spawn_controller_runtime_loop, ControllerDeliveryEngine, ControllerLiveState,
+    InputSourceToggleState,
+};
 use crate::input::models::{
     ControlMode, ControlProfile, ControlSessionStatus, InputTriggerKind,
 };
@@ -38,6 +42,7 @@ use tauri::{Emitter, Manager, RunEvent, State, WindowEvent};
 pub type SharedMirrorManager = Arc<MirrorManager>;
 pub type SharedInputManager = Arc<InputCaptureManager>;
 pub type SharedUnifiedInputManager = Arc<UnifiedInputManager>;
+pub type SharedControllerDelivery = Arc<ControllerDeliveryEngine>;
 pub type SharedWirelessManager = Arc<WirelessManager<SystemCommandRunner>>;
 
 pub struct StartupNoticeState(pub Option<String>);
@@ -820,6 +825,28 @@ async fn get_unified_input_summary(
 }
 
 #[tauri::command]
+async fn get_controller_live_states(
+    delivery: State<'_, SharedControllerDelivery>,
+) -> Result<Vec<ControllerLiveState>, String> {
+    Ok(delivery.get_live_states().await)
+}
+
+#[tauri::command]
+async fn get_input_source_toggles(
+    delivery: State<'_, SharedControllerDelivery>,
+) -> Result<InputSourceToggleState, String> {
+    Ok(delivery.get_source_toggles().await)
+}
+
+#[tauri::command]
+async fn set_input_source_toggles(
+    delivery: State<'_, SharedControllerDelivery>,
+    toggles: InputSourceToggleState,
+) -> Result<InputSourceToggleState, String> {
+    Ok(delivery.set_source_toggles(toggles).await)
+}
+
+#[tauri::command]
 async fn auto_connect_known_wireless(
     state: State<'_, SharedConnectionState>,
     wireless: State<'_, SharedWirelessManager>,
@@ -962,6 +989,8 @@ pub fn run() {
         Arc::new(InputCaptureManager::with_store(Arc::clone(&shared_store)));
     let shared_unified_input: SharedUnifiedInputManager =
         Arc::new(UnifiedInputManager::with_store(Arc::clone(&shared_store)));
+    let shared_controller_delivery: SharedControllerDelivery =
+        Arc::new(ControllerDeliveryEngine::default());
     let shared_wireless: SharedWirelessManager =
         Arc::new(WirelessManager::new(SystemCommandRunner, shared_store));
     let shared_player_coord: SharedPlayerCoordinator =
@@ -969,6 +998,9 @@ pub fn run() {
 
     let mirror_for_setup = Arc::clone(&shared_mirror);
     let input_for_setup = Arc::clone(&shared_input);
+    let unified_for_setup = Arc::clone(&shared_unified_input);
+    let delivery_for_setup = Arc::clone(&shared_controller_delivery);
+    let conn_for_setup = Arc::clone(&shared_state);
     let player_for_win = Arc::clone(&shared_player_coord);
     let mirror_for_exit = Arc::clone(&shared_mirror);
     let input_for_exit = Arc::clone(&shared_input);
@@ -981,6 +1013,7 @@ pub fn run() {
         .manage(shared_mirror)
         .manage(shared_input)
         .manage(shared_unified_input)
+        .manage(shared_controller_delivery)
         .manage(shared_wireless)
         .manage(shared_player_coord)
         .on_window_event(move |window, event| {
@@ -1025,6 +1058,12 @@ pub fn run() {
                 tauri::async_runtime::block_on(mirror_for_setup.set_resource_dir(res_dir.clone()));
                 tauri::async_runtime::block_on(input_for_setup.set_resource_dir(res_dir));
             }
+            spawn_controller_runtime_loop(
+                unified_for_setup,
+                delivery_for_setup,
+                input_for_setup.sink(),
+                conn_for_setup,
+            );
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -1083,6 +1122,9 @@ pub fn run() {
             list_controller_mappings,
             save_controller_mapping,
             get_unified_input_summary,
+            get_controller_live_states,
+            get_input_source_toggles,
+            set_input_source_toggles,
             auto_connect_known_wireless,
             get_wireless_state,
             set_selected_transport,

@@ -2,6 +2,8 @@ package com.droidbridge.mobile
 
 import android.content.Intent
 import android.os.Bundle
+import android.view.KeyEvent
+import android.view.MotionEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -9,6 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Gamepad
 import androidx.compose.material.icons.filled.HelpOutline
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.PhoneAndroid
@@ -26,12 +29,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import com.droidbridge.mobile.controller.AndroidGamepadManager
 import com.droidbridge.mobile.session.CompanionSessionHolder
 import com.droidbridge.mobile.session.CompanionSessionManager
 import com.droidbridge.mobile.session.CompanionSessionStatus
 import com.droidbridge.mobile.ui.ActiveSessionScreen
 import com.droidbridge.mobile.ui.DeviceConnectionScreen
 import com.droidbridge.mobile.ui.HelpAndDetailsScreen
+import com.droidbridge.mobile.ui.PhoneControllerScreen
 import com.droidbridge.mobile.ui.WelcomeScreen
 import com.droidbridge.mobile.ui.theme.DroidBridgeTheme
 
@@ -39,16 +44,24 @@ private enum class CompanionRoute(val title: String) {
     WELCOME("Welcome"),
     CONNECT("Connect"),
     SESSION("Session"),
+    CONTROLLER("Controller"),
     HELP("Help"),
 }
 
 class MainActivity : ComponentActivity() {
     private lateinit var sessionManager: CompanionSessionManager
+    private lateinit var gamepadManager: AndroidGamepadManager
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         sessionManager = CompanionSessionHolder.get(this)
+        gamepadManager = AndroidGamepadManager(
+            context = this,
+            onDeviceUpdate = { dev -> sessionManager.registerControllerDevice(dev) },
+            onDeviceRemoved = { id -> sessionManager.disconnectControllerDevice(id) },
+            onEvent = { ev -> sessionManager.enqueueControllerEvent(ev) },
+        )
         val autoStart = intent?.getBooleanExtra("auto_start", false) == true
         if (autoStart) {
             sessionManager.startSessionIfIdle()
@@ -71,6 +84,30 @@ class MainActivity : ComponentActivity() {
         if (intent.getBooleanExtra("auto_start", false)) {
             sessionManager.startSessionIfIdle()
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        gamepadManager.start()
+    }
+
+    override fun onStop() {
+        gamepadManager.stop()
+        super.onStop()
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (gamepadManager.handleKeyEvent(event)) {
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    override fun dispatchGenericMotionEvent(ev: MotionEvent): Boolean {
+        if (gamepadManager.handleGenericMotionEvent(ev)) {
+            return true
+        }
+        return super.dispatchGenericMotionEvent(ev)
     }
 }
 
@@ -117,6 +154,12 @@ private fun DroidBridgeMobileApp(
                         label = { Text("Status") },
                     )
                     NavigationBarItem(
+                        selected = route == CompanionRoute.CONTROLLER,
+                        onClick = { route = CompanionRoute.CONTROLLER },
+                        icon = { Icon(Icons.Default.Gamepad, contentDescription = null) },
+                        label = { Text("Controller") },
+                    )
+                    NavigationBarItem(
                         selected = route == CompanionRoute.HELP,
                         onClick = { route = CompanionRoute.HELP },
                         icon = { Icon(Icons.Default.HelpOutline, contentDescription = null) },
@@ -151,6 +194,13 @@ private fun DroidBridgeMobileApp(
                     state = state,
                     onStopSession = { sessionManager.stopSession() },
                     onRefreshTelemetry = { sessionManager.refreshTelemetry() },
+                )
+
+                CompanionRoute.CONTROLLER -> PhoneControllerScreen(
+                    state = state,
+                    onRegisterDevice = { dev -> sessionManager.registerControllerDevice(dev) },
+                    onControllerEvent = { ev -> sessionManager.enqueueControllerEvent(ev) },
+                    onReconnect = { sessionManager.startSessionIfIdle() },
                 )
 
                 CompanionRoute.HELP -> HelpAndDetailsScreen(

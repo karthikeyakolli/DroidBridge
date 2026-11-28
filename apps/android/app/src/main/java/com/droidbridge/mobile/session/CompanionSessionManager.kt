@@ -32,6 +32,8 @@ import java.net.Socket
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ConcurrentLinkedQueue
 
 enum class CompanionSessionStatus {
     IDLE,
@@ -88,6 +90,36 @@ class CompanionSessionManager(
 
     private var acceptJob: Job? = null
     private var countdownJob: Job? = null
+    private val controllerDevices = ConcurrentHashMap<String, JSONObject>()
+    private val controllerEventQueue = ConcurrentLinkedQueue<JSONObject>()
+
+    fun registerControllerDevice(deviceJson: JSONObject) {
+        val devId = deviceJson.optString("deviceId", "")
+        if (devId.isNotEmpty()) {
+            controllerDevices[devId] = deviceJson
+        }
+    }
+
+    fun disconnectControllerDevice(deviceId: String) {
+        controllerDevices[deviceId]?.let { existing ->
+            val updated = JSONObject(existing.toString()).put("state", "disconnected")
+            controllerDevices[deviceId] = updated
+        }
+        val stateEvent = JSONObject()
+            .put("eventId", JSONObject.NULL)
+            .put("deviceId", deviceId)
+            .put("source", "android_gamepad")
+            .put("timestampMs", System.currentTimeMillis())
+            .put("payload", JSONObject().put("type", "device_state").put("state", "disconnected"))
+        enqueueControllerEvent(stateEvent)
+    }
+
+    fun enqueueControllerEvent(eventJson: JSONObject) {
+        while (controllerEventQueue.size >= 256) {
+            controllerEventQueue.poll()
+        }
+        controllerEventQueue.offer(eventJson)
+    }
 
     fun refreshTelemetry() {
         val current = _uiState.value
@@ -469,6 +501,44 @@ class CompanionSessionManager(
                         writeLine(
                             writer,
                             BridgeProtocolCodec.encodeFrame(MessageType.PONG, frame.requestId, payload),
+                        )
+                    }
+
+                    MessageType.POLL_CONTROLLER_EVENTS -> {
+                        if (!authenticated) {
+                            writeLine(
+                                writer,
+                                BridgeProtocolCodec.encodeError(
+                                    requestId = frame.requestId,
+                                    code = ProtocolErrorCode.AUTH_REQUIRED,
+                                    message = "Authenticate before polling controller events.",
+                                    retryable = false,
+                                ),
+                            )
+                            continue
+                        }
+                        val maxEvents = frame.payload.optInt("maxEvents", 64).coerceIn(1, 256)
+                        val devicesArr = org.json.JSONArray()
+                        for (dev in controllerDevices.values) {
+                            devicesArr.put(dev)
+                        }
+                        val eventsArr = org.json.JSONArray()
+                        var count = 0
+                        while (count < maxEvents) {
+                            val ev = controllerEventQueue.poll() ?: break
+                            eventsArr.put(ev)
+                            count++
+                        }
+                        val respPayload = JSONObject()
+                            .put("devices", devicesArr)
+                            .put("events", eventsArr)
+                        writeLine(
+                            writer,
+                            BridgeProtocolCodec.encodeFrame(
+                                MessageType.CONTROLLER_EVENTS,
+                                frame.requestId,
+                                respPayload,
+                            ),
                         )
                     }
 

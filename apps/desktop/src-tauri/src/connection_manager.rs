@@ -436,6 +436,26 @@ impl<R: CommandRunner> ConnectionState<R> {
         }
     }
 
+    pub async fn poll_controller_events(
+        &self,
+        max_events: u32,
+    ) -> Result<droidbridge_protocol::ControllerEventsPayload, String> {
+        let mut client = {
+            let mut guard = self.inner.lock().await;
+            if guard.session.phase != SessionPhase::Connected {
+                return Err("Session is not connected.".to_string());
+            }
+            guard
+                .client
+                .take()
+                .ok_or_else(|| "Not connected to DroidBridge Mobile.".to_string())?
+        };
+        let res = client.poll_controller_events(max_events).await;
+        let mut guard = self.inner.lock().await;
+        guard.client = Some(client);
+        res
+    }
+
     pub async fn disconnect_session(&self) -> Result<ConnectionSessionInfo, String> {
         let (client, serial, local_port, transport, settings) = {
             let mut guard = self.inner.lock().await;

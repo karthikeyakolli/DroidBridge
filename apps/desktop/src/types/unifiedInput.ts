@@ -82,3 +82,17 @@ export interface UnifiedInputSummary {
   rejectedEvents: number;
   devices: InputDeviceInfo[];
 }
+
+export interface ControllerLiveState {
+  deviceId: string;
+  pressedButtons: string[];
+  axes: Record<string, number>;
+  triggers: Record<string, number>;
+}
+
+export interface InputSourceToggleState {
+  windowsGamepad: boolean;
+  androidGamepad: boolean;
+  phoneController: boolean;
+  desktopKeyboardMouse: boolean;
+}

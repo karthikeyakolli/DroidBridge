@@ -1,8 +1,9 @@
 use droidbridge_protocol::{
     decode_raw_envelope, encode_envelope, AuthRequestPayload, AuthSuccessPayload,
-    DeviceStatusPayload, DisconnectPayload, ErrorPayload, GetDeviceStatusPayload,
-    HelloRequestPayload, HelloResponsePayload, MessageType, PingPayload, PongPayload,
-    ProtocolEnvelope, RawEnvelope, SessionSyncPayload, PROTOCOL_VERSION,
+    ControllerEventsPayload, DeviceStatusPayload, DisconnectPayload, ErrorPayload,
+    GetDeviceStatusPayload, HelloRequestPayload, HelloResponsePayload, MessageType, PingPayload,
+    PollControllerEventsPayload, PongPayload, ProtocolEnvelope, RawEnvelope, SessionSyncPayload,
+    PROTOCOL_VERSION,
 };
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -200,6 +201,26 @@ impl BridgeClient {
             .map_err(|e| format!("Invalid PONG payload: {e}"))?;
         let finished = now_ms();
         Ok(finished.saturating_sub(pong.sent_at_ms))
+    }
+
+    pub async fn poll_controller_events(
+        &mut self,
+        max_events: u32,
+    ) -> Result<ControllerEventsPayload, String> {
+        let raw = self
+            .send_and_receive(
+                MessageType::PollControllerEvents,
+                PollControllerEventsPayload { max_events },
+            )
+            .await?;
+        if raw.message_type != MessageType::ControllerEvents {
+            return Err(format!(
+                "Expected CONTROLLER_EVENTS response, got {:?}",
+                raw.message_type
+            ));
+        }
+        serde_json::from_value(raw.payload)
+            .map_err(|e| format!("Invalid CONTROLLER_EVENTS payload: {e}"))
     }
 
     pub async fn disconnect(mut self, reason: &str) {

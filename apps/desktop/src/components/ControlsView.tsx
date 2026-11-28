@@ -24,6 +24,7 @@ import type {
   MirrorSessionInfo,
 } from "@droidbridge/shared-types";
 import { EmbeddedPhoneScreen } from "./EmbeddedPhoneScreen";
+import { ControllerStudioPanel } from "./ControllerStudioPanel";
 import {
   GlassButton,
   GlassDialog,
@@ -149,6 +150,7 @@ export function ControlsView({
   onReleaseAll,
 }: ControlsViewProps) {
   const [draft, setDraft] = useState<ControlProfile | null>(activeProfile);
+  const [studioSection, setStudioSection] = useState<"keyboard" | "controllers">("keyboard");
   const [selectedBindingId, setSelectedBindingId] = useState<string | null>(
     activeProfile?.bindings[0]?.id ?? null,
   );
@@ -434,7 +436,21 @@ export function ControlsView({
         </div>
       </div>
 
-      {(errorMessage || controlStatus.lastError) && (
+      <SegmentedControl
+        ariaLabel="Input studio section"
+        value={studioSection}
+        options={[
+          { value: "keyboard", label: "Keyboard & Touch Studio" },
+          { value: "controllers", label: "Controllers & Input Hub" },
+        ]}
+        onChange={setStudioSection}
+      />
+
+      {studioSection === "controllers" ? (
+        <ControllerStudioPanel />
+      ) : (
+        <>
+          {(errorMessage || controlStatus.lastError) && (
         <div className="alert err">
           <div>
             <div className="alert-title">Control Notice</div>
@@ -1110,6 +1126,8 @@ export function ControlsView({
           </>
         }
       />
+        </>
+      )}
     </>
   );
 }
