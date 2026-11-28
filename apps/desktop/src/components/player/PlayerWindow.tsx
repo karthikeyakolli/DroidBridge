@@ -36,8 +36,10 @@ interface PlayerWindowProps {
   activeProfile: ControlProfile | null;
   showOverlays: boolean;
   overlayOpacity: number;
+  sidebarOpen: boolean;
   isFullscreen: boolean;
   onChangeFullscreen: (val: boolean) => void;
+  onChangeSidebarOpen: (val: boolean) => void;
   onToggleOverlays: () => void;
   onChangeOverlayOpacity: (val: number) => void;
   onDispatchInput: (kind: InputTriggerKind, code: string, pressed: boolean) => void;
@@ -57,8 +59,10 @@ export function PlayerWindow({
   activeProfile,
   showOverlays,
   overlayOpacity,
+  sidebarOpen,
   isFullscreen,
   onChangeFullscreen,
+  onChangeSidebarOpen,
   onToggleOverlays,
   onChangeOverlayOpacity,
   onDispatchInput,
@@ -70,7 +74,6 @@ export function PlayerWindow({
   onSetControlMode,
   onSyncMirror,
 }: PlayerWindowProps) {
-  const [sidebarOpen, setSidebarOpen] = useState(true);
   const [alwaysOnTop, setAlwaysOnTop] = useState(false);
   const [cursorLocked, setCursorLocked] = useState(false);
   const [editMode, setEditMode] = useState(false);
@@ -241,7 +244,7 @@ export function PlayerWindow({
           renderTelemetry={renderTelemetry}
           isFullscreen={isFullscreen}
           sidebarOpen={sidebarOpen}
-          onToggleSidebar={() => setSidebarOpen((v) => !v)}
+          onToggleSidebar={() => onChangeSidebarOpen(!sidebarOpen)}
           onToggleFullscreen={handleToggleFullscreen}
           onSync={onSyncMirror}
         />
@@ -255,7 +258,7 @@ export function PlayerWindow({
             renderTelemetry={renderTelemetry}
             isFullscreen={isFullscreen}
             sidebarOpen={sidebarOpen}
-            onToggleSidebar={() => setSidebarOpen((v) => !v)}
+            onToggleSidebar={() => onChangeSidebarOpen(!sidebarOpen)}
             onToggleFullscreen={handleToggleFullscreen}
             onSync={onSyncMirror}
           />
@@ -330,7 +333,7 @@ export function PlayerWindow({
             onAddTapPoint={handleAddTapPoint}
             onCaptureScreenshot={() => setScreenshotSeq((s) => s + 1)}
             onSync={onSyncMirror}
-            onCollapse={() => setSidebarOpen(false)}
+            onCollapse={() => onChangeSidebarOpen(false)}
           />
         )}
       </div>

@@ -6,6 +6,11 @@ import type {
   InputTriggerKind,
   MirrorSessionInfo,
 } from "@droidbridge/shared-types";
+import {
+  applyPointerLockDelta,
+  clientPointToNormalized,
+  computeContainedVideoRect,
+} from "../utils/coordinateTransform";
 
 export interface RenderTelemetry {
   wsConnected: boolean;
@@ -117,10 +122,16 @@ export function EmbeddedPhoneScreen({
     w: mirror.streamWidth ?? 576,
     h: mirror.streamHeight ?? 1280,
   });
+  const [stageSize, setStageSize] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
   const [wsConnected, setWsConnected] = useState(false);
   const [renderedCount, setRenderedCount] = useState(0);
   const [focused, setFocused] = useState(false);
   const pointerDownRef = useRef(false);
+  const lockNormRef = useRef<{ x: number; y: number }>({ x: 0.5, y: 0.5 });
+  const dimsRef = useRef(dims);
+  dimsRef.current = dims;
+  const onDirectTouchRef = useRef(onDirectTouch);
+  onDirectTouchRef.current = onDirectTouch;
   const dragEditRef = useRef<{
     kind: "move" | "resize";
     id: string;
@@ -137,6 +148,30 @@ export function EmbeddedPhoneScreen({
       setDims({ w: mirror.streamWidth, h: mirror.streamHeight });
     }
   }, [mirror.streamWidth, mirror.streamHeight]);
+
+  // Measure the inner stage content box on every window/sidebar resize or DPI change
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const updateSize = () => {
+      const style = window.getComputedStyle(el);
+      const padX =
+        parseFloat(style.paddingLeft || "0") + parseFloat(style.paddingRight || "0");
+      const padY =
+        parseFloat(style.paddingTop || "0") + parseFloat(style.paddingBottom || "0");
+      const w = Math.max(0, el.clientWidth - padX);
+      const h = Math.max(0, el.clientHeight - padY);
+      setStageSize((prev) => (prev.w === w && prev.h === h ? prev : { w, h }));
+    };
+    updateSize();
+    const ro = new ResizeObserver(updateSize);
+    ro.observe(el);
+    window.addEventListener("resize", updateSize);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", updateSize);
+    };
+  }, []);
 
   const isStreamActive =
     mirror.phase === "starting" ||
@@ -464,13 +499,72 @@ export function EmbeddedPhoneScreen({
   const toNormalized = (clientX: number, clientY: number): [number, number] | null => {
     const rect = frameBoxRef.current?.getBoundingClientRect();
     if (!rect || rect.width <= 0 || rect.height <= 0) return null;
-    const nx = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
-    const ny = Math.min(1, Math.max(0, (clientY - rect.top) / rect.height));
-    return [nx, ny];
+    const pt = clientPointToNormalized(
+      clientX,
+      clientY,
+      rect,
+      dimsRef.current.w,
+      dimsRef.current.h,
+    );
+    return pt ? [pt.normX, pt.normY] : null;
   };
 
+  // Window-level drag move & release so dragging past the phone frame edge never drops "up"
+  useEffect(() => {
+    const onWinMove = (e: MouseEvent) => {
+      if (!pointerDownRef.current) return;
+      if (document.pointerLockElement) {
+        const rect = frameBoxRef.current?.getBoundingClientRect();
+        if (!rect) return;
+        const next = applyPointerLockDelta(
+          lockNormRef.current.x,
+          lockNormRef.current.y,
+          e.movementX,
+          e.movementY,
+          rect.width,
+          rect.height,
+        );
+        lockNormRef.current = { x: next.normX, y: next.normY };
+        onDirectTouchRef.current(next.normX, next.normY, "move");
+        return;
+      }
+      const pt = toNormalized(e.clientX, e.clientY);
+      if (pt) {
+        onDirectTouchRef.current(pt[0], pt[1], "move");
+      }
+    };
+    const onWinUp = (e: MouseEvent) => {
+      if (!pointerDownRef.current) return;
+      pointerDownRef.current = false;
+      if (document.pointerLockElement) {
+        onDirectTouchRef.current(lockNormRef.current.x, lockNormRef.current.y, "up");
+        return;
+      }
+      const pt = toNormalized(e.clientX, e.clientY);
+      if (pt) {
+        onDirectTouchRef.current(pt[0], pt[1], "up");
+      }
+    };
+    window.addEventListener("mousemove", onWinMove);
+    window.addEventListener("mouseup", onWinUp);
+    return () => {
+      window.removeEventListener("mousemove", onWinMove);
+      window.removeEventListener("mouseup", onWinUp);
+    };
+  }, []);
+
   const isStreaming = mirror.phase === "streaming" && renderedCount > 0;
-  const aspectStyle = { aspectRatio: `${dims.w} / ${dims.h}` };
+  const fitted =
+    stageSize.w > 0 && stageSize.h > 0
+      ? computeContainedVideoRect(stageSize.w, stageSize.h, dims.w, dims.h)
+      : null;
+  const aspectStyle =
+    fitted && fitted.width > 0 && fitted.height > 0
+      ? {
+          width: `${Math.floor(fitted.width)}px`,
+          height: `${Math.floor(fitted.height)}px`,
+        }
+      : { aspectRatio: `${dims.w} / ${dims.h}` };
 
   return (
     <div
@@ -514,32 +608,23 @@ export function EmbeddedPhoneScreen({
             return;
           }
           if (e.button === 0 && controlStatus.active) {
+            if (document.pointerLockElement) {
+              pointerDownRef.current = true;
+              onDirectTouch(lockNormRef.current.x, lockNormRef.current.y, "down");
+              return;
+            }
             const pt = toNormalized(e.clientX, e.clientY);
             if (pt) {
               pointerDownRef.current = true;
+              lockNormRef.current = { x: pt[0], y: pt[1] };
               onDirectTouch(pt[0], pt[1], "down");
             }
-          }
-        }}
-        onMouseMove={(e) => {
-          if (allowEditOnStream || !pointerDownRef.current) return;
-          const pt = toNormalized(e.clientX, e.clientY);
-          if (pt) {
-            onDirectTouch(pt[0], pt[1], "move");
           }
         }}
         onMouseUp={(e) => {
           if (allowEditOnStream) return;
           if (e.button === 2 && controlStatus.active && controlStatus.mode === "interact") {
             onDispatchInput("mouse", "MouseRight", false);
-            return;
-          }
-          if (pointerDownRef.current) {
-            pointerDownRef.current = false;
-            const pt = toNormalized(e.clientX, e.clientY);
-            if (pt) {
-              onDirectTouch(pt[0], pt[1], "up");
-            }
           }
         }}
       >

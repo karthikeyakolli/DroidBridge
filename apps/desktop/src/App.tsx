@@ -49,6 +49,9 @@ const INITIAL_SETTINGS: DesktopSettings = {
   scrcpyPathOverride: null,
   theme: "dark",
   reducedVisualEffects: false,
+  showOverlays: true,
+  overlayOpacity: 0.78,
+  playerSidebarOpen: true,
 };
 
 const DEFAULT_MIRROR_CONFIG: MirrorConfig = {
@@ -195,6 +198,12 @@ export function App() {
       setWireless(nextWireless);
       setKnownDevices(nextKnown);
       setSettings(nextSettings);
+      if (typeof nextSettings.showOverlays === "boolean") {
+        setShowOverlays(nextSettings.showOverlays);
+      }
+      if (typeof nextSettings.overlayOpacity === "number") {
+        setOverlayOpacity(nextSettings.overlayOpacity);
+      }
       setSelectedSerial((prev) => {
         if (prev && nextDevices.some((d) => d.serial === prev)) return prev;
         return nextDevices[0]?.serial ?? null;
@@ -369,6 +378,31 @@ export function App() {
     });
   };
 
+  const handleToggleOverlays = useCallback(() => {
+    setShowOverlays((prev) => {
+      const nextVal = !prev;
+      setSettings((s) => {
+        const updated = { ...s, showOverlays: nextVal };
+        if (isTauriRuntime()) {
+          void bridgeApi.updateSettings(updated).catch(() => {});
+        }
+        return updated;
+      });
+      return nextVal;
+    });
+  }, []);
+
+  const handleChangeOverlayOpacity = useCallback((val: number) => {
+    setOverlayOpacity(val);
+    setSettings((s) => {
+      const updated = { ...s, overlayOpacity: val };
+      if (isTauriRuntime()) {
+        void bridgeApi.updateSettings(updated).catch(() => {});
+      }
+      return updated;
+    });
+  }, []);
+
   const handleGoToPlay = () => {
     handleSelectTab("play");
     const readySerial =
@@ -492,8 +526,8 @@ export function App() {
                 setMirror(await bridgeApi.toggleMirrorFullscreen());
               })
             }
-            onToggleOverlays={() => setShowOverlays((v) => !v)}
-            onChangeOverlayOpacity={setOverlayOpacity}
+            onToggleOverlays={handleToggleOverlays}
+            onChangeOverlayOpacity={handleChangeOverlayOpacity}
             onSelectProfile={(id) =>
               void runAction(async () => {
                 await bridgeApi.selectControlProfile(id);
@@ -632,8 +666,8 @@ export function App() {
                 setControlStatus(await bridgeApi.setControlMode(mode));
               })
             }
-            onToggleOverlays={() => setShowOverlays((v) => !v)}
-            onChangeOverlayOpacity={setOverlayOpacity}
+            onToggleOverlays={handleToggleOverlays}
+            onChangeOverlayOpacity={handleChangeOverlayOpacity}
             onDispatchInput={(kind, code, pressed) => {
               void bridgeApi
                 .dispatchInputEvent(kind, code, pressed)
@@ -748,8 +782,8 @@ export function App() {
               })
             }
             onChangeMirrorConfig={setMirrorConfig}
-            onToggleOverlays={() => setShowOverlays((v) => !v)}
-            onChangeOverlayOpacity={setOverlayOpacity}
+            onToggleOverlays={handleToggleOverlays}
+            onChangeOverlayOpacity={handleChangeOverlayOpacity}
             onOpenControls={() => handleSelectTab("controls")}
             onOpenDiagnostics={() => handleSelectTab("diagnostics")}
           />

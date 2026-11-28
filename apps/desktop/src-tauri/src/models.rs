@@ -96,7 +96,15 @@ fn default_theme() -> String {
     "dark".to_string()
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+fn default_true() -> bool {
+    true
+}
+
+fn default_overlay_opacity() -> f64 {
+    0.78
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct DesktopSettings {
     pub adb_path_override: Option<String>,
@@ -111,6 +119,12 @@ pub struct DesktopSettings {
     pub theme: String,
     #[serde(default)]
     pub reduced_visual_effects: bool,
+    #[serde(default = "default_true")]
+    pub show_overlays: bool,
+    #[serde(default = "default_overlay_opacity")]
+    pub overlay_opacity: f64,
+    #[serde(default = "default_true")]
+    pub player_sidebar_open: bool,
 }
 
 impl Default for DesktopSettings {
@@ -125,6 +139,9 @@ impl Default for DesktopSettings {
             scrcpy_path_override: None,
             theme: default_theme(),
             reduced_visual_effects: false,
+            show_overlays: true,
+            overlay_opacity: default_overlay_opacity(),
+            player_sidebar_open: true,
         }
     }
 }

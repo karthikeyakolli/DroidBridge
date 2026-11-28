@@ -191,4 +191,21 @@ mod tests {
         assert_eq!(TouchEventTranslator::pointer_id_for_slot(7), Some(1007));
         assert_eq!(TouchEventTranslator::pointer_id_for_slot(8), None);
     }
+
+    #[test]
+    fn maps_exact_corners_and_handles_dynamic_dimension_switches() {
+        let geom = DisplayGeometry::new(576, 1280, "portrait").unwrap();
+        let mut translator = TouchEventTranslator::new(geom);
+
+        let tl = translator.normalized_to_device(0.0, 0.0).unwrap();
+        assert_eq!((tl.x, tl.y), (0, 0));
+
+        let br = translator.normalized_to_device(1.0, 1.0).unwrap();
+        assert_eq!((br.x, br.y), (575, 1279));
+
+        translator.set_dimensions(1280, 576, "landscape").unwrap();
+        assert_eq!(translator.active_dimensions(), (1280, 576));
+        let ls_br = translator.normalized_to_device(1.0, 1.0).unwrap();
+        assert_eq!((ls_br.x, ls_br.y), (1279, 575));
+    }
 }

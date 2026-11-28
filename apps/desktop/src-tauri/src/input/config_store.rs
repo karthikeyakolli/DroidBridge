@@ -613,4 +613,34 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(&base_dir);
     }
+
+    #[test]
+    fn backward_compatible_settings_persist_overlay_and_sidebar_prefs() {
+        let store = InputConfigStore::open_in_memory().unwrap();
+        // Legacy JSON lacking showOverlays, overlayOpacity, playerSidebarOpen
+        let legacy_json = r#"{
+            "adbPathOverride": null,
+            "preferredLocalPort": 38420,
+            "remoteCompanionPort": 38420,
+            "autoRefreshDevices": true,
+            "refreshIntervalSeconds": 4,
+            "companionApkPathOverride": null
+        }"#;
+        let parsed: DesktopSettings = serde_json::from_str(legacy_json).unwrap();
+        assert!(parsed.show_overlays);
+        assert!((parsed.overlay_opacity - 0.78).abs() < 1e-6);
+        assert!(parsed.player_sidebar_open);
+
+        let updated = DesktopSettings {
+            show_overlays: false,
+            overlay_opacity: 0.45,
+            player_sidebar_open: false,
+            ..parsed
+        };
+        store.save_settings(&updated).unwrap();
+        let loaded = store.load_settings().unwrap().unwrap();
+        assert!(!loaded.show_overlays);
+        assert!((loaded.overlay_opacity - 0.45).abs() < 1e-6);
+        assert!(!loaded.player_sidebar_open);
+    }
 }

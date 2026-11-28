@@ -67,6 +67,7 @@ export function PlayerApp() {
   const [profiles, setProfiles] = useState<ControlProfile[]>([]);
   const [showOverlays, setShowOverlays] = useState(true);
   const [overlayOpacity, setOverlayOpacity] = useState(0.78);
+  const [sidebarOpen, setSidebarOpen] = useState(true);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const seenMsgIdsRef = useRef<Set<string>>(new Set());
@@ -74,14 +75,20 @@ export function PlayerApp() {
   const syncMirror = useCallback(async () => {
     if (!isTauriRuntime()) return;
     try {
-      const [m, c, p] = await Promise.all([
+      const [m, c, p, s] = await Promise.all([
         bridgeApi.getMirrorStatus(),
         bridgeApi.getControlStatus(),
         bridgeApi.listControlProfiles(),
+        bridgeApi.getSettings().catch(() => null),
       ]);
       setMirror(m);
       setControlStatus(c);
       setProfiles(p);
+      if (s) {
+        if (typeof s.showOverlays === "boolean") setShowOverlays(s.showOverlays);
+        if (typeof s.overlayOpacity === "number") setOverlayOpacity(s.overlayOpacity);
+        if (typeof s.playerSidebarOpen === "boolean") setSidebarOpen(s.playerSidebarOpen);
+      }
     } catch {
       /* ignore — stream may not be active yet */
     }
@@ -201,6 +208,16 @@ export function PlayerApp() {
     [activeProfile, handleSaveProfile],
   );
 
+  const persistSettingPatch = useCallback(async (patch: Record<string, unknown>) => {
+    if (!isTauriRuntime()) return;
+    try {
+      const cur = await bridgeApi.getSettings();
+      await bridgeApi.updateSettings({ ...cur, ...patch });
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
   return (
     <PlayerWindow
       mirror={mirror}
@@ -209,10 +226,24 @@ export function PlayerApp() {
       activeProfile={activeProfile}
       showOverlays={showOverlays}
       overlayOpacity={overlayOpacity}
+      sidebarOpen={sidebarOpen}
       isFullscreen={isFullscreen}
       onChangeFullscreen={setIsFullscreen}
-      onToggleOverlays={() => setShowOverlays((v) => !v)}
-      onChangeOverlayOpacity={setOverlayOpacity}
+      onChangeSidebarOpen={(open) => {
+        setSidebarOpen(open);
+        void persistSettingPatch({ playerSidebarOpen: open });
+      }}
+      onToggleOverlays={() => {
+        setShowOverlays((v) => {
+          const next = !v;
+          void persistSettingPatch({ showOverlays: next });
+          return next;
+        });
+      }}
+      onChangeOverlayOpacity={(val) => {
+        setOverlayOpacity(val);
+        void persistSettingPatch({ overlayOpacity: val });
+      }}
       onDispatchInput={(kind, code, pressed) => {
         void bridgeApi.dispatchInputEvent(kind, code, pressed).catch(() => {});
       }}

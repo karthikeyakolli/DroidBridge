@@ -95,6 +95,9 @@ export interface DesktopSettings {
   scrcpyPathOverride: string | null;
   theme?: ThemePreference;
   reducedVisualEffects?: boolean;
+  showOverlays?: boolean;
+  overlayOpacity?: number;
+  playerSidebarOpen?: boolean;
 }
 
 export type MirrorPhase =
